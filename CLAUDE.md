@@ -80,6 +80,20 @@ js/ の分け方とファイル名は例。アプリの役割に合わせて決�
 
 <!-- 構成を変えたら、実際の構成と各ファイルの役割をここに書く -->
 
+段階 1（CSS と JS を別のファイルに分けた形。JS はまだ1ファイル）
+
+```text
+<リポジトリ>/
+├── index.html      入口。PixiJS（CDN・版を固定）→ js/main.js の順に読み込む
+├── css/
+│   └── style.css   ページの背景とキャンバスの配置だけ
+├── js/
+│   └── main.js     アプリ全体（設定・保存・時間の計算・描画・組み立て）
+├── .gitignore
+├── CLAUDE.md
+└── spec.md         アプリの仕様
+```
+
 ### 決まりごと
 
 - index.html はリポジトリのルートに置き、動かさない。Live Server も GitHub Pages も、ルートの index.html を開く
