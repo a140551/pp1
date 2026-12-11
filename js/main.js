@@ -43,6 +43,14 @@ const CONFIG = {
 const MS_PER_YEAR = 365 * 24 * 60 * 60 * 1000;
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
+// ===== 確認用（release の前に外す） =====
+// URL の最後に ?debug-hours=40 のように付けて開くと、時刻を40時間先にずらす。
+// そのときの記録は本当の記録とは別のキーに保存して、本当の記録を汚さない
+const DEBUG_PARAMS = new URLSearchParams(location.search);
+const DEBUG = DEBUG_PARAMS.has("debug-hours");
+const DEBUG_HOURS = Number(DEBUG_PARAMS.get("debug-hours")) || 0;
+if (DEBUG) CONFIG.storageKey = `${CONFIG.storageKey}-debug`;
+
 // ===== 保存（localStorage） =====
 // 記録の形: { version, firstOpened, speeds: [{ t, rate }, …] }
 // ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）
@@ -83,6 +91,11 @@ function openRecords(nowMs) {
 }
 
 // ===== 時間の計算 =====
+
+// 今の時刻（毎回 Date から取る。確認モードのときだけ、決めた時間だけずらす）
+function getNow() {
+  return new Date(Date.now() + DEBUG_HOURS * 60 * 60 * 1000);
+}
 
 // 世界年 ＝ Σ（区間の現実の長さ[ms] × その区間の倍率）÷ 1年のミリ秒
 // 最後の区間は「最後に倍率を変えた時刻〜今」
@@ -257,7 +270,7 @@ function hudScale(screenWidth) {
 // ===== 組み立て =====
 async function main() {
   // ページを開いたら、まず速さの記録を読む（なければ作る）
-  const records = openRecords(Date.now());
+  const records = openRecords(getNow().getTime());
 
   const app = new PIXI.Application();
   await app.init({
@@ -312,6 +325,20 @@ async function main() {
   clockPanel.addChild(clockBg, dateText, timeText, rateText);
   app.stage.addChild(clockPanel);
 
+  // 確認用（release の前に外す）: 確認モードのときは、左下に札を出す
+  const debugBadge = new PIXI.Container();
+  if (DEBUG) {
+    const sign = DEBUG_HOURS > 0 ? "+" : "";
+    const label = makeText({ fontSize: 13, fontWeight: "bold" });
+    label.text = `確認モード：時刻を ${sign}${DEBUG_HOURS}時間ずらしています（記録は別に保存）`;
+    label.position.set(10, 6);
+    const bg = new PIXI.Graphics()
+      .roundRect(0, 0, label.width + 20, label.height + 12, 8)
+      .fill({ color: 0xb3261e, alpha: 0.9 });
+    debugBadge.addChild(bg, label);
+    app.stage.addChild(debugBadge);
+  }
+
   // 枠の大きさを中の文字に合わせる。戻り値は枠の大きさ
   function layoutWorldPanel() {
     const { padding, ringRadius } = CONFIG.hud;
@@ -365,14 +392,16 @@ async function main() {
 
   function layout() {
     const { width, height } = app.screen;
+    const { margin } = CONFIG.hud;
     sky.clear().rect(0, 0, width, height).fill(skyGradient);
     layoutPanels();
+    debugBadge.position.set(margin, height - margin - debugBadge.height);
   }
 
   // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、
   // 速さの記録から世界年を計算して、上の表示を更新する
   function update() {
-    const now = new Date();
+    const now = getNow();
     const nowMs = now.getTime();
     const worldYear = worldYearAt(nowMs, records.speeds);
     const rate = rateAt(nowMs, records.speeds);
