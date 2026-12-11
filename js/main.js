@@ -7,6 +7,7 @@ import { openRecords } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
 import { createSky } from "./draw.js";
+import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
 import { createDebugBadge } from "./debug.js"; // 確認用（release の前に外す）
 
@@ -26,13 +27,17 @@ async function main() {
 
   // 舞台に置く順（あとに置いたものが手前に見える）
   const layoutSky = createSky(app);
+  const world = createWorld(app);
   const hud = createHud(app, records);
   const layoutDebugBadge = createDebugBadge(app); // 確認用（release の前に外す）
 
-  // 画面の大きさが変わったら、並べ直す
+  // 画面の大きさが変わったら、並べ直す。
+  // 世界の地平線は上の表示の下に置き、空は地平線まで描く
+  let hudBottom = 0;
   function layout() {
-    layoutSky();
     hud.layout();
+    hudBottom = hud.bottom();
+    layoutSky(world.layout(hudBottom));
     layoutDebugBadge();
   }
 
@@ -45,7 +50,11 @@ async function main() {
     const rate = rateAt(nowMs, records.speeds);
     // 介入はまだないので、発展度の増減と時代スコアの出来事は、どちらも空
     const civ = civilizationAt(worldYear, [], []);
+    world.update({ nowMs, worldYear, civ });
     hud.update({ now, nowMs, worldYear, rate, civ });
+    // 上の表示が下に伸びたら、並べ直して地平線を下げる
+    // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）
+    if (hud.bottom() > hudBottom) layout();
   }
 
   update();

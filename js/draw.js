@@ -1,7 +1,8 @@
 // 描画の部品: 空・文字・枠・季節の輪・札・進み具合の棒など（PixiJS で描く）
 import { CONFIG } from "./config.js";
 
-// 空（上から下へ色が変わる）。戻り値は、画面の大きさに合わせて描き直す関数
+// 空（上から地平線へ、だんだん明るくなる）。
+// 戻り値は、画面の大きさと地平線の高さに合わせて描き直す関数
 export function createSky(app) {
   const gradient = new PIXI.FillGradient({
     type: "linear",
@@ -14,9 +15,8 @@ export function createSky(app) {
   });
   const sky = new PIXI.Graphics();
   app.stage.addChild(sky);
-  return function layoutSky() {
-    const { width, height } = app.screen;
-    sky.clear().rect(0, 0, width, height).fill(gradient);
+  return function layoutSky(horizon) {
+    sky.clear().rect(0, 0, app.screen.width, horizon).fill(gradient);
   };
 }
 
