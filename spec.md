@@ -134,7 +134,7 @@
 * 現在時刻は毎回 `Date` から取る。世界年・神の力・介入の影響・評判は、記録と `Date` から毎回計算する。フレーム数やタイマーの回数を足し上げない
 * 倍率は1倍以上。止める・戻す・飛ばす操作は作らない
 * 確認用に時刻や世界年を指定する仕組みを作った場合は、release の前に外す
-* 構成（予定）：`index.html`、`css/style.css`、`js/main.js`（組み立て）、`js/config.js`（数値）、`js/clock.js`（世界年）、`js/civ.js`（時代と発展度）、`js/faith.js`（評判と宗教）、`js/power.js`（神の力）、`js/store.js`（保存）、`js/draw.js`（描画）、`js/hud.js`（上の表示）、`js/map.js`（川・都市・木・畑の場所）、`js/world.js`（大地・人・建物の見た目）、`js/buildings.js`（建物の形）、`js/ui.js`（ボタンとスライダー）
+* 構成（予定）：`index.html`、`css/style.css`、`js/main.js`（組み立て）、`js/config.js`（数値）、`js/clock.js`（世界年）、`js/civ.js`（時代と発展度）、`js/faith.js`（評判と宗教）、`js/power.js`（神の力）、`js/store.js`（保存）、`js/draw.js`（描画）、`js/hud.js`（上の表示）、`js/map.js`（川・都市・木・畑の場所）、`js/world.js`（世界の見た目の組み立て）、`js/land.js`（大地・川・畑・道の見た目）、`js/people.js`（人の見た目と歩き方）、`js/buildings.js`（建物の形）、`js/ui.js`（ボタンとスライダー）
 * Git の運用とコミットの決まりは CLAUDE.md に従う
 
 ## 完成の条件
