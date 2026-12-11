@@ -10,7 +10,8 @@
   </head>
   <body>
     <!-- PixiJS を先に、それを使う自分の JS をあとに読み込む -->
+    <!-- 自分の JS は ES モジュール。入口の main.js だけを読み込めば、ほかは main.js が読み込む -->
     <script src="https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js"></script>
-    <script src="js/main.js"></script>
+    <script type="module" src="js/main.js"></script>
   </body>
 </html>
