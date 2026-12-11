@@ -23,8 +23,9 @@ import {
   hudScale,
 } from "./draw.js";
 
-// 上の表示を作って舞台に置く。戻り値は { layout, update }
+// 上の表示を作って舞台に置く。戻り値は { layout, update, bottom }
 export function createHud(app, records) {
+  let panelsBottom = 0; // 3つの枠のうち、いちばん下の枠の下の端
   // 左上: この世界の時間（季節の輪・世界年と季節・その年の何日目か）
   const worldPanel = new PIXI.Container();
   const worldBg = new PIXI.Graphics();
@@ -180,6 +181,11 @@ export function createHud(app, records) {
       const top = clockPanel.y + clock.height * scale;
       civPanel.position.set(margin, top + margin / 2);
     }
+    panelsBottom = Math.max(
+      worldPanel.y + world.height * scale,
+      civPanel.y + civ.height * scale,
+      clockPanel.y + clock.height * scale,
+    );
   }
 
   // 真ん中の知らせの中身を並べる
@@ -267,5 +273,10 @@ export function createHud(app, records) {
     updateBanner(civ, nowMs);
   }
 
-  return { layout, update };
+  // 上の表示の下の端（世界の地平線は、ここより下に置く）
+  function bottom() {
+    return panelsBottom;
+  }
+
+  return { layout, update, bottom };
 }
