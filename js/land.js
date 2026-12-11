@@ -4,6 +4,7 @@
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
 import { riverAt, roadPoint, ROADS, PATCHES } from "./map.js";
+import { inArea } from "./interventions.js";
 
 const WORLD = CONFIG.world;
 const HAZE = CONFIG.color.skyBottom; // 遠くをかすませる色（地平線の空の色）
@@ -92,12 +93,22 @@ function drawRiver({ g, view, look }) {
   g.poly(riverShape(view, () => 0)).fill(look.water);
 }
 
-// 畑: 季節の色で塗り、川から外へ向かううねを並べる
-function drawField({ g, view, look }, field) {
-  const corners = field.points.map(([u, v]) => view.toScreen(u, v));
+// 畑: 季節の色で塗り、川から外へ向かううねを並べる。
+// 雨で潤っている畑（wet の雨の範囲に入る畑）は、濃く、緑がかった色にする
+function drawField({ g, view, look, wet }, field) {
+  const n = field.points.length;
+  const u = field.points.reduce((sum, p) => sum + p[0], 0) / n;
+  const v = field.points.reduce((sum, p) => sum + p[1], 0) / n;
+  const moist = wet.some((act) => inArea(act, u, v));
+  const tint = (color) =>
+    moist
+      ? mixColor(color, WORLD.wetField, 0.35 * (1 - look.snow * 0.7))
+      : color;
+  const fill = tint(look.field);
+  const corners = field.points.map(([pu, pv]) => view.toScreen(pu, pv));
   g.poly(corners.flatMap((p) => [p.x, p.y]))
-    .fill(look.field)
-    .stroke({ width: 1, color: mixColor(look.field, 0x000000, 0.25) });
+    .fill(fill)
+    .stroke({ width: 1, color: mixColor(fill, 0x000000, 0.25) });
   // 角は [川側の奥, 川側のまんなか, 川側の手前, 外側の手前, 外側のまんなか, 外側の奥]
   const [in0, , in1, out1, , out0] = corners;
   const lerp = (p, q, t) => [p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t];
@@ -106,7 +117,7 @@ function drawField({ g, view, look }, field) {
   }
   g.stroke({
     width: Math.max(1, view.size(field.points[0][1]) * 0.06),
-    color: look.crop,
+    color: tint(look.crop),
   });
 }
 
@@ -141,9 +152,10 @@ function drawRoad({ g, view, look, era }, road, from, to) {
   ]).fill(roadColor(look, era));
 }
 
-// 地面をすべて描き直す。town は都市ごとの建物の区画と畑（map.js の townAt）
-export function drawLand(g, view, look, era, town) {
-  const scene = { g, view, look, era };
+// 地面をすべて描き直す。town は都市ごとの建物の区画と畑（map.js の townAt）、
+// wet は畑を潤している雨（interventions.js の actsWithin）
+export function drawLand(g, view, look, era, town, wet) {
+  const scene = { g, view, look, era, wet };
   g.clear();
   drawHills(scene);
   drawGround(scene);

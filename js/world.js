@@ -7,6 +7,8 @@ import { mixColor } from "./draw.js";
 import { roadPoint, townAt, ROADS, TREES } from "./map.js";
 import { drawLand, drawShimmer, roadColor } from "./land.js";
 import { makePeople, movePeople, peopleCount } from "./people.js";
+import { actsWithin, recentActs } from "./interventions.js";
+import { drawEffects } from "./effects.js";
 import {
   beaconAlpha,
   drawBeacon,
@@ -82,7 +84,7 @@ const BLOSSOM_SPOTS = [
   [0.24, -0.94],
 ];
 
-// 世界を作って舞台に置く。戻り値は { layout, update }
+// 世界を作って舞台に置く。戻り値は { layout, update, toMap, toScreen }
 export function createWorld(app) {
   // 地面（大地・川・畑・道）: 季節が1段階進んだとき、町が変わったとき、
   // 画面の大きさが変わったときに描き直す
@@ -93,9 +95,11 @@ export function createWorld(app) {
   // 足もとが手前（画面の下）にあるものほど、あとに描く（zIndex に足もとの高さを入れる）
   const things = new PIXI.Container();
   things.sortableChildren = true;
+  // 介入の演出（雨など）: 毎フレーム描き直す
+  const effects = new PIXI.Graphics();
   // かすみ: 地平線の空の色を、手前に向かって透明にしていく
   const haze = new PIXI.Graphics();
-  app.stage.addChild(land, shimmer, things, haze);
+  app.stage.addChild(land, shimmer, things, effects, haze);
   const hazeGradient = new PIXI.FillGradient({
     type: "linear",
     start: { x: 0, y: 0 },
@@ -292,9 +296,10 @@ export function createWorld(app) {
 
   // ----- 毎フレーム -----
 
-  // 動くもの（川のきらめき・炎・煙・赤い灯・人）を、現実の時刻 nowMs に合わせる
-  function animate(nowMs) {
+  // 動くもの（川のきらめき・炎・煙・赤い灯・人・介入の演出）を、現実の時刻 nowMs に合わせる
+  function animate(nowMs, acts) {
     drawShimmer(shimmer, view, look, nowMs);
+    drawEffects(effects, view, recentActs(acts, nowMs), nowMs);
     if (fire) drawFlames(fire.g.clear(), fire, nowMs);
     for (const smoke of smokes) {
       drawSmoke(smoke.g.clear(), smoke, nowMs, smoke.seed);
@@ -305,19 +310,22 @@ export function createWorld(app) {
     movePeople(people, view, nowMs);
   }
 
-  // 毎フレーム: 季節が1段階進んだか、時代か建物の数が変わったら描き直し、
-  // 人の数が変わったら人を作り直す。そのあと、動くものを動かす
-  function update({ nowMs, worldYear, civ }) {
+  // 毎フレーム: 季節が1段階進んだか、時代か建物の数か、潤っている畑が変わったら描き直し、
+  // 人の数が変わったら人を作り直す。そのあと、動くものを動かす。acts は介入の記録
+  function update({ nowMs, worldYear, civ, acts }) {
     if (!view) return;
     const step = Math.floor(yearProgress(worldYear) * WORLD.seasonSteps);
-    const key = `${step} ${civ.current.era} ${civ.buildings}`;
+    const { years } = CONFIG.interventions.types.rain.boost;
+    const wet = actsWithin(acts, "rain", worldYear, years);
+    const wetKey = wet.map((act) => act.t).join(",");
+    const key = `${step} ${civ.current.era} ${civ.buildings} ${wetKey}`;
     if (key !== drawnKey) {
       drawnKey = key;
       // 段階のまんなかの色で描く
       look = seasonLook((step + 0.5) / WORLD.seasonSteps);
       era = civ.current.era;
       town = townAt(era, civ.buildings);
-      drawLand(land, view, look, era, town);
+      drawLand(land, view, look, era, town, wet);
       buildThings();
     }
     const crowd = peopleCount(civ.population);
@@ -326,8 +334,21 @@ export function createWorld(app) {
       for (const person of people) person.g.destroy();
       people = makePeople(things, view, era, crowd);
     }
-    animate(nowMs);
+    animate(nowMs, acts);
   }
 
-  return { layout, update };
+  // 画面の位置 (x, y) を、地図の位置 { u, v } に直す（大地の外なら null）
+  function toMap(x, y) {
+    if (!view) return null;
+    const u = x / view.width;
+    const v = (y - view.horizon) / view.ground;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? { u, v } : null;
+  }
+
+  // 地図の位置 u・v を、画面の位置 { x, y } に直す
+  function toScreen(u, v) {
+    return view.toScreen(u, v);
+  }
+
+  return { layout, update, toMap, toScreen };
 }

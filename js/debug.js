@@ -9,7 +9,8 @@ const params = new URLSearchParams(location.search);
 export const DEBUG = params.has("debug-hours");
 export const DEBUG_HOURS = Number(params.get("debug-hours")) || 0;
 
-// 確認モードのときは、左下に札を出す。戻り値は、札の置き場所を決める関数
+// 確認モードのときは、上の表示のすぐ下（空の左端）に札を出す。
+// 戻り値は、札の置き場所を決める関数（top は上の表示の下の端）
 export function createDebugBadge(app) {
   const badge = new PIXI.Container();
   if (DEBUG) {
@@ -23,8 +24,7 @@ export function createDebugBadge(app) {
     badge.addChild(bg, label);
     app.stage.addChild(badge);
   }
-  return function layoutDebugBadge() {
-    const { margin } = CONFIG.hud;
-    badge.position.set(margin, app.screen.height - margin - badge.height);
+  return function layoutDebugBadge(top) {
+    badge.position.set(CONFIG.hud.margin, top + 4);
   };
 }

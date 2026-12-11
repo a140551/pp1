@@ -57,6 +57,33 @@ export const CONFIG = {
   // 時代が変わったときに、画面の真ん中に出す知らせの長さ（現実のミリ秒）
   eraBannerMs: 6000,
 
+  // 神の介入（spec の表）。並べた順にボタンを置く。
+  // development は発展度、score は時代スコアの増減。blessing が true なら恵み、false なら災い
+  interventions: {
+    shownMs: 6000, // すぐ起きる演出を見せる長さ（現実のミリ秒）
+    types: {
+      rain: {
+        name: "雨",
+        blessing: true,
+        development: 1,
+        score: 1,
+        done: "雨が降り、畑が潤った", // 起こしたときの知らせ
+        area: { u: 0.12, v: 0.08 }, // 雨の降る広さ（半径）
+        boost: { years: 5, factor: 1.5 }, // 5年間、人口が1.5倍の速さで育つ
+      },
+    },
+  },
+  // 画面の下のボタン
+  ui: {
+    buttonWidth: 104,
+    buttonHeight: 44,
+    gap: 8, // ボタンのあいだ
+    messageMs: 3600, // 知らせの文を出しておく長さ（現実のミリ秒）
+    blessing: 0x7cc0f2, // 恵みのボタンの色
+    disaster: 0xf08377, // 災いのボタンの色
+    error: 0xffb4a8, // 起こせなかったときの知らせの色
+  },
+
   // 文字の書体（OS に入っているものを前から順に使う）
   font: '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif',
   // 数字の幅がそろう書体（時刻の数字が左右にぶれないように）
@@ -102,6 +129,7 @@ export const CONFIG = {
       blossom: [1, 0, 0, 0], // 花の量（0〜1。春に咲き、少しずつ散る）
     },
     blossom: 0xf5b6cf, // 花の色
+    wetField: 0x2f6a34, // 雨で潤った畑に混ぜる色
     farHills: 0x3a5683, // 遠くの山（季節で色を変えない）
     bank: 0x9a8763, // 川岸の土
     trunk: 0x5b4332, // 木の幹

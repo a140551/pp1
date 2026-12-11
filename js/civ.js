@@ -108,28 +108,37 @@ function eraPeriods(y, changes, scoreEvents) {
   return periods;
 }
 
-// 時代に入ってから人口が育った年数（時代の質による伸びやすさを掛ける）
-function growthYears(period, y) {
+// 時代に入ってから人口が育った年数（時代の質による伸びやすさを掛ける）。
+// boosts は人口が育ちやすい期間 { start, end, factor }（雨のあとなど）で、
+// そのあいだは factor 倍の速さで育ったものとして数える
+function growthYears(period, y, boosts) {
   const growth = CONFIG.qualities[period.quality].growth;
-  return Math.max(0, y - period.start) * growth;
+  let years = Math.max(0, y - period.start);
+  for (const boost of boosts) {
+    const from = Math.max(period.start, boost.start);
+    const to = Math.min(y, boost.end);
+    if (to > from) years += (to - from) * (boost.factor - 1);
+  }
+  return years * growth;
 }
 
 // 時代に入ったときの人口 p0 から、世界年 y の人口を求める。
 // 人口は時代の目安に近づいていく。最後の時代は、1年ごとに増え続ける
-function populationIn(period, p0, y) {
+function populationIn(period, p0, y, boosts) {
   const era = CONFIG.eras[period.era];
-  const g = growthYears(period, y);
+  const g = growthYears(period, y, boosts);
   if (era.populationPerYear) return p0 + era.populationPerYear * g;
   const rest = Math.exp(-g / CONFIG.eraGrowthYears);
   return era.population + (p0 - era.population) * rest;
 }
 
 // 建物の数: 人口が「前の時代の目安」から「この時代の目安」までの、どこにいるかで決める
-function buildingsIn(period, population, y) {
+function buildingsIn(period, population, y, boosts) {
   const era = CONFIG.eras[period.era];
   const [atStart, atFull] = era.buildings;
   if (era.buildingsPerYear) {
-    return Math.floor(atStart + era.buildingsPerYear * growthYears(period, y));
+    const years = growthYears(period, y, boosts);
+    return Math.floor(atStart + era.buildingsPerYear * years);
   }
   const previous = CONFIG.eras[period.era - 1];
   const low = previous ? previous.population : CONFIG.firstPopulation;
@@ -153,14 +162,17 @@ function nextEraYear(y, changes, eraIndex) {
   return null;
 }
 
-// 世界年 y の文明のようす（毎フレーム、記録から計算し直す）
-export function civilizationAt(y, changes, scoreEvents) {
+// 世界年 y の文明のようす（毎フレーム、記録から計算し直す）。
+// effects は介入の影響（interventions.js の civEffects）:
+// changes（発展度の増減）・scoreEvents（時代スコアの出来事）・boosts（人口が育ちやすい期間）
+export function civilizationAt(y, effects = {}) {
+  const { changes = [], scoreEvents = [], boosts = [] } = effects;
   const periods = eraPeriods(y, changes, scoreEvents);
   // 人口は、時代ごとに「入ったときの人口」から順に求める
   let population = CONFIG.firstPopulation;
   for (const period of periods) {
     period.startPopulation = population;
-    population = populationIn(period, population, period.end ?? y);
+    population = populationIn(period, population, period.end ?? y, boosts);
   }
   const current = periods[periods.length - 1];
   return {
@@ -169,7 +181,7 @@ export function civilizationAt(y, changes, scoreEvents) {
     periods,
     current,
     population,
-    buildings: buildingsIn(current, population, y),
+    buildings: buildingsIn(current, population, y, boosts),
     nextEraYear: nextEraYear(y, changes, current.era),
   };
 }
