@@ -1,0 +1,8 @@
+# パソコンが作るもの
+.DS_Store
+Thumbs.db
+# 秘密の情報
+.env
+# 道具が作るもの（ビルドを使う構成のとき）
+node_modules/
+dist/
