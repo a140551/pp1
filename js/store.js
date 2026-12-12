@@ -7,6 +7,7 @@ import { DEBUG } from "./debug.js";
 // ・speeds: 「現実の時刻 t から、倍率 rate で進んだ」という記録。時刻の順に並ぶ
 // ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t、その時の世界年 year。起きた順に並ぶ
 // ・religion: 宗教の誕生 { t, year }（生まれた介入の現実の時刻と世界年。生まれるまでは、ない）
+// ・lastSeen: 最後に見ていた現実の時刻（ミリ秒。「留守の間に起きたこと」に使う）
 
 // 記録を保存するキー（確認用: 確認モードのときは別のキーにする。release の前に外す）
 const STORAGE_KEY = DEBUG ? `${CONFIG.storageKey}-debug` : CONFIG.storageKey;
@@ -58,6 +59,16 @@ export function addSpeed(records, speed) {
 export function setReligion(records, religion) {
   records.religion = religion;
   saveRecords(records);
+}
+
+// 最後に見ていた現実の時刻 t を記録して保存する。
+// 保存してある記録を読み直して、この時刻だけを書き換える（ときどき保存するので、
+// ほかのタブで足した介入などを、このページが持っている古い記録で上書きしないように）
+export function setLastSeen(records, t) {
+  records.lastSeen = t;
+  const saved = loadRecords() ?? records;
+  saved.lastSeen = t;
+  saveRecords(saved);
 }
 
 // 介入を1件、記録に足して保存する

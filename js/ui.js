@@ -4,6 +4,7 @@
 // 知らせの文と目印の動きと、神の力の残り時間は、現実の時刻（main.js が Date から取る）で決める
 import { CONFIG } from "./config.js";
 import {
+  createButton,
   drawPanelBg,
   drawPowerOrbs,
   fadeInOut,
@@ -89,8 +90,8 @@ const ICONS = {
 // 下の枠を作って舞台に置く。world は画面の位置と地図の位置を直す関数
 // （toMap・toScreen）を持つ。act(type, u, v) は介入を起こし、{ ok, message } を返す。
 // changeRate(rate, t) は「現実の時刻 t から、倍率 rate で進む」速さの記録を足す。
-// 戻り値は { layout, update }
-export function createUi(app, { world, act, changeRate }) {
+// openTimeline() は年表を開く。戻り値は { layout, update }
+export function createUi(app, { world, act, changeRate, openTimeline }) {
   const marker = new PIXI.Graphics(); // 場所の目印（ポインターの所）
   const bar = new PIXI.Container();
   const barBg = new PIXI.Graphics();
@@ -130,6 +131,10 @@ export function createUi(app, { world, act, changeRate }) {
   powerText.anchor.set(0, 0.5);
   powerRow.addChild(powerLabel, orbs, powerText);
   bar.addChild(powerRow);
+
+  // 年表のボタン（スライダーの段の右上）
+  const timelineButton = createButton("年表", openTimeline);
+  bar.addChild(timelineButton.view);
 
   const buttons = INTERVENTIONS.map((type) => {
     const { name, color } = TYPES[type];
@@ -262,6 +267,10 @@ export function createUi(app, { world, act, changeRate }) {
     const width = PADDING * 2 + rowWidth;
     const height = buttonsTop + h + PADDING;
     drawPanelBg(barBg, width, height, UI.panelAlpha);
+    timelineButton.view.position.set(
+      PADDING + rowWidth - timelineButton.width,
+      PADDING,
+    );
     drawButtons();
     // 狭い画面では小さくする（画面の幅に収まるように）
     const scale = Math.min(
