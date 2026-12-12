@@ -35,7 +35,8 @@ function mixNumber(a, b, t) {
   return a + (b - a) * t;
 }
 
-// 季節ごとの値 [春, 夏, 秋, 冬] を、1年の進み具合 p（0〜1）に合わせてつなぐ。
+// 季節ごとの値 [春, 夏, 秋, 冬] を、季節のめぐりの進み具合 p（0〜1。0 が春の初めの3月1日。
+// clock.js の seasonPhase）に合わせてつなぐ。
 // それぞれの値は季節のまんなか（春 0.125・夏 0.375・秋 0.625・冬 0.875）のもので、
 // 季節の変わり目（0.25 など）でちょうど半分ずつになる
 function seasonal(values, p, mix) {
@@ -45,7 +46,7 @@ function seasonal(values, p, mix) {
   return mix(values[i], values[(i + 1) % 4], t * t * (3 - 2 * t));
 }
 
-// 1年の進み具合 p での、大地・木の葉・川・畑の色と、雪と花の量
+// 季節のめぐりの進み具合 p での、大地・木の葉・川・畑の色と、雪と花の量
 function seasonLook(p) {
   const colors = WORLD.seasonColors;
   return {
@@ -395,19 +396,20 @@ export function createWorld(app) {
   // 毎フレーム: 季節が1段階進んだか、大地の見た目か建物の数か、潤ったり実りが増えたりしている畑か、
   // 焼けたり壊れたりした建物か、神殿か、人々が神を恐れているかが変わったら描き直し、
   // 人の数が変わったら人を作り直す。
-  // そのあと、動くものを動かす。worldYear は歩み、season は1年の進み具合（0〜1。季節が
-  // 速すぎて見えないときは null）、acts は介入の記録（interventions.js の allActs）、
-  // lost は焼けたり壊れたりした建物（interventions.js の ruinsAt）、faith は神のようす
-  // （faith.js の faithAt）、templeYears は都市ごとの神殿が建った歩み（faith.js の templeYears）
+  // そのあと、動くものを動かす。hours は今の時点（発展の時間）、season は季節のめぐりの
+  // 進み具合（clock.js の seasonPhase。0〜1。季節が速すぎて見えないときは null）、
+  // acts は介入（interventions.js の allActs）、lost は焼けたり壊れたりした建物
+  // （interventions.js の ruinsAt）、faith は神のようす（faith.js の faithAt）、
+  // templeTimes は都市ごとの神殿が建った時点（faith.js の templeTimes）
   function update({
     nowMs,
-    worldYear,
+    hours,
     season,
     civ,
     acts,
     ruins: lost,
     faith,
-    templeYears,
+    templeTimes,
   }) {
     if (!view) return;
     const progress = season ?? WORLD.fastSeason;
@@ -416,15 +418,15 @@ export function createWorld(app) {
       Math.floor(progress * WORLD.seasonSteps),
     );
     const { rain, flood } = CONFIG.interventions.types;
-    const wet = actsWithin(acts, "rain", worldYear, rain.boost.years);
-    const { after, years } = flood.harvest;
-    const rich = actsWithin(acts, "flood", worldYear, years, after);
+    const wet = actsWithin(acts, "rain", hours, rain.boost.hours);
+    const { after } = flood.harvest;
+    const rich = actsWithin(acts, "flood", hours, flood.harvest.hours, after);
     const fieldKey = [...wet, ...rich].map((a) => a.type + a.t).join(",");
     const ruinKey = [...lost.keys()].map((place) => place.seed).join(",");
     // 神殿が建っている都市: もう建っていて、今も人が住んでいる所
     const standing = sitesInLook(civ.look)
       .map((site, i) => i)
-      .filter((i) => templeYears[i] !== null && templeYears[i] <= worldYear);
+      .filter((i) => templeTimes[i] !== null && templeTimes[i] <= hours);
     const feared = moodOf(faith.reputation) === "bad";
     const key = `${step} ${civ.look} ${civ.buildings} ${fieldKey} ${ruinKey} ${standing} ${feared}`;
     if (key !== drawnKey) {

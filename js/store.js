@@ -1,14 +1,19 @@
 // 保存: 記録を localStorage に読み書きする
 import { CONFIG } from "./config.js";
 
-// 記録の形: { version, firstOpened, speeds: [{ t, rate }, …], interventions: [{ type, u, v, t, year }, …] }
+// 記録の形: { version, firstOpened, rates: [{ t, rate }, …], interventions: [{ type, u, v, t }, …] }
 // ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）
-// ・speeds: 「現実の時刻 t から、倍率 rate で進んだ」という記録。時刻の順に並ぶ
-// ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t、その時の歩み year。起きた順に並ぶ
-// ・religion: 宗教の誕生 { t, year }（生まれた介入の現実の時刻と歩み。生まれるまでは、ない）
+// ・rates: 「現実の時刻 t から、倍率 rate（世界年が現実の何倍で進むか）で進んだ」という記録。
+//   時刻の順に並ぶ
+// ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t。起きた順に並ぶ
+// ・religion: 宗教の誕生 { t }（生まれた介入の現実の時刻。生まれるまでは、ない）
 // ・lastSeen: 最後に見ていた現実の時刻（ミリ秒。「留守の間に起きたこと」に使う）
+// 時間で決まるもの（世界年・発展度など）は記録せず、現実の時刻と倍率の記録から毎回求める
 
-// 記録を保存するキー
+// 今の記録の形の番号
+const VERSION = 3;
+
+// 記録を保存するキー（前の形の記録は別のキーにあり、読まない。消さずにそのまま残る）
 const STORAGE_KEY = CONFIG.storageKey;
 
 function loadRecords() {
@@ -29,32 +34,36 @@ function saveRecords(records) {
   }
 }
 
-// ページを開いたとき: 記録を読む。記録がなければ「世界の始まりから今まで
-// 標準の倍率で進んでいた」という記録を1件作って保存する
+// ページを開いたとき: 記録を読む。記録がなければ「ゲームの開始から今まで
+// 倍率1倍（現実と同じ）で進んでいた」という記録を1件作って保存する
 export function openRecords(nowMs) {
   const saved = loadRecords();
-  if (saved && Array.isArray(saved.speeds) && saved.speeds.length > 0) {
-    // 介入を作る前の記録には、介入の一覧がない
+  if (
+    saved &&
+    saved.version === VERSION &&
+    Array.isArray(saved.rates) &&
+    saved.rates.length > 0
+  ) {
     if (!Array.isArray(saved.interventions)) saved.interventions = [];
     return saved;
   }
   const records = {
-    version: 1,
+    version: VERSION,
     firstOpened: nowMs,
-    speeds: [{ t: CONFIG.worldStart, rate: CONFIG.standardRate }],
+    rates: [{ t: CONFIG.worldStart, rate: 1 }],
     interventions: [],
   };
   saveRecords(records);
   return records;
 }
 
-// 速さを1件（「現実の時刻 t から、倍率 rate で進む」）、記録に足して保存する
-export function addSpeed(records, speed) {
-  records.speeds.push(speed);
+// 倍率を1件（「現実の時刻 t から、倍率 rate で進む」）、記録に足して保存する
+export function addRate(records, rate) {
+  records.rates.push(rate);
   saveRecords(records);
 }
 
-// 宗教の誕生（現実の時刻 t と歩み year）を記録して保存する
+// 宗教の誕生（現実の時刻 t）を記録して保存する
 export function setReligion(records, religion) {
   records.religion = religion;
   saveRecords(records);

@@ -1,4 +1,4 @@
-// 画面の下の枠: 上の段に速さのスライダー（slider.js）、中の段に神の力、下の段に介入のボタン。
+// 画面の下の枠: 上の段に時の速さのスライダー（slider.js）、中の段に神の力、下の段に介入のボタン。
 // 介入は、種類を選び、大地をクリックした場所で起こす。
 // ボタン・案内・知らせの文・場所の目印・神の力の玉も、すべて PixiJS で描く。
 // 知らせの文と目印の動きと、神の力の残り時間は、現実の時刻（main.js が Date から取る）で決める
@@ -89,7 +89,7 @@ const ICONS = {
 
 // 下の枠を作って舞台に置く。world は画面の位置と地図の位置を直す関数
 // （toMap・toScreen）を持つ。act(type, u, v) は介入を起こし、{ ok, message } を返す。
-// changeRate(rate, t) は「現実の時刻 t から、倍率 rate で進む」速さの記録を足す。
+// changeRate(rate, t) は「現実の時刻 t から、倍率 rate で進む」倍率の記録を足す。
 // openTimeline() は年表を、openTech() は技術の一覧を開く。戻り値は { layout, update }
 export function createUi(
   app,
@@ -120,8 +120,11 @@ export function createUi(
   let messageAt = -Infinity; // 知らせを出した現実の時刻（null なら次のフレームから）
   let powerFaith = false; // 神の力が、信仰の恵みで速くたまっているか（文字の色を変えたか）
 
-  // 速さのスライダー（左端よりさらに左へ動かそうとしたときは、知らせの文を出す）
-  const slider = createSlider({ changeRate, warn: (text) => say(text, false) });
+  // 時の速さのスライダー（左端よりさらに左へ動かそうとしたときは、知らせの文を出す）
+  const slider = createSlider({
+    changeRate,
+    warn: (text) => say(text, false),
+  });
   bar.addChild(slider.view);
 
   // 神の力の段: 「神の力」の字、力の玉、次の1つがたまるまでの現実の残り時間
@@ -312,9 +315,9 @@ export function createUi(
   }
 
   // 毎フレーム: スライダー・神の力・案内・知らせ・目印を、現実の時刻 nowMs と、
-  // 速さの記録どおりの今の倍率 rate と、今の文明 civ と、今の神の力 power（power.js）に合わせる
+  // 今の文明 civ と、倍率の記録どおりの今の倍率 rate と、今の神の力 power（power.js）に合わせる
   function update(nowMs, civ, rate, power) {
-    slider.update(nowMs, rate, civ.flow);
+    slider.update(nowMs, rate);
     const glow =
       0.5 + 0.5 * Math.sin((nowMs / CONFIG.power.pulseMs) * Math.PI * 2);
     drawPowerOrbs(orbs, power.amount, glow);

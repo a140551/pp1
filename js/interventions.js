@@ -1,10 +1,11 @@
 // 神の介入: 起こす場所の決まり・記録と、文明への影響を計算する（描かない）。
-// 影響は、記録と今の歩みから毎回計算し直す（フレーム数やタイマーは数えない）。
-// 年数はすべて歩み（記録の year も歩み）
+// 影響は、記録と今の時刻から毎回計算し直す（フレーム数やタイマーは数えない）。
+// 記録には現実の時刻 t だけを残す。影響の時点と長さは、すべて発展の時間（時間）で、
+// 介入の時点 at は allActs で、現実の時刻と倍率の記録と、それより前の介入から求めて付ける
 import { CONFIG } from "./config.js";
-import { worldYearAt } from "./clock.js";
+import { hoursAt } from "./clock.js";
 import { civilizationAt, formatScore } from "./civ.js";
-import { faithAt, fearSpans, moodOf, templeYears } from "./faith.js";
+import { faithAt, fearSpans, moodOf, templeTimes } from "./faith.js";
 import {
   SITES,
   nearestSite,
@@ -133,7 +134,24 @@ export function outlineOf(place, grow = 1) {
 
 // ----- 記録 -----
 
-// 雨の記録 → その雨が続いて起きた洪水（毎回同じものを使い、演出や壊れた建物と結びつける）
+// 記録した介入 → 時点 at（発展の時間）を付けた介入 { type, u, v, t, at, record }。
+// record は元の記録（記録そのものには書き込まない）。
+// 毎回同じものを使い、演出や壊れた建物と結びつける。介入の時点は、その時刻の世界年
+// （倍率の記録から）を、それより前の介入 before で決まる時代の移り変わりで、発展の時間に直したもの。
+// その時刻より前の記録だけで決まる（どちらの記録も、あとから時刻の順に足すだけ）ので、
+// 一度求めれば変わらない
+const timedActs = new WeakMap();
+
+function timed(record, rates, before) {
+  if (!timedActs.has(record)) {
+    const { eras } = civEffects(before).research;
+    const at = hoursAt(record.t, rates, eras);
+    timedActs.set(record, { ...record, at, record });
+  }
+  return timedActs.get(record);
+}
+
+// 雨 → その雨が続いて起きた洪水（毎回同じものを使い、演出や壊れた建物と結びつける）
 const floodsByRain = new WeakMap();
 
 function floodFrom(rain) {
@@ -143,24 +161,26 @@ function floodFrom(rain) {
       u: riverAt(rain.v).u,
       v: rain.v,
       t: rain.t,
-      year: rain.year,
+      at: rain.at,
       cause: rain,
     });
   }
   return floodsByRain.get(rain);
 }
 
-// 記録した介入に、雨が続いて起きた洪水を足したもの（起きた順）。
-// 雨は、前の洪水のあとから数えて、歩み years 以内に count 回目を降らせると洪水になる
-export function allActs(interventions) {
-  const { count, years } = TYPES.rain.flood;
+// 記録した介入（時点 at を付けたもの）に、雨が続いて起きた洪水を足したもの（起きた順）。
+// rates は倍率の記録。
+// 雨は、前の洪水のあとから数えて、hours 時間以内に count 回目を降らせると洪水になる
+export function allActs(interventions, rates) {
+  const { count, hours } = TYPES.rain.flood;
   const acts = [];
   let rains = []; // 前の洪水のあとに降らせた雨
-  for (const act of interventions) {
+  for (const record of interventions) {
+    const act = timed(record, rates, acts);
     acts.push(act);
     if (act.type === "flood") rains = [];
     if (act.type !== "rain") continue;
-    rains = rains.filter((rain) => act.year - rain.year < years);
+    rains = rains.filter((rain) => act.at - rain.at < hours);
     rains.push(act);
     if (rains.length >= count) {
       acts.push(floodFrom(act));
@@ -175,8 +195,10 @@ export function allActs(interventions) {
 // 神の力が1つもないときと、起こせない場所のときは、記録しない（力も使わない）。
 // 力は記録から計算するので、記録に足すことが、力を1つ使うことになる（power.js）
 export function intervene(records, type, u, v, nowMs) {
-  const acts = allActs(records.interventions);
-  const power = powerAt(nowMs, records, acts);
+  const acts = allActs(records.interventions, records.rates);
+  const before = civEffects(acts); // 介入の前の、文明への影響
+  const { eras } = before.research;
+  const power = powerAt(nowMs, records, acts, eras);
   if (power.count < 1) {
     const wait = formatWait(power.nextAt - nowMs);
     return {
@@ -184,15 +206,16 @@ export function intervene(records, type, u, v, nowMs) {
       message: `神の力が足りない（次の力まで あと ${wait}）`,
     };
   }
-  const year = worldYearAt(nowMs, records.speeds);
-  const civ = civilizationAt(year, civEffects(acts));
+  // 今の時点（allActs で、この介入に付く時点と同じ求め方）
+  const at = hoursAt(nowMs, records.rates, eras);
+  const civ = civilizationAt(at, before);
   const place = placeFor(type, u, v, civ.look);
   if (!place) return { ok: false, message: TARGETS[TYPES[type].target].miss };
-  const act = { type, u: place.u, v: place.v, t: nowMs, year };
+  const act = { type, u: place.u, v: place.v, t: nowMs };
   addIntervention(records, act);
   // 雨が続いて洪水になったら、洪水の分も合わせて知らせる
-  const after = allActs(records.interventions);
-  const flood = after.find((a) => a.cause === act);
+  const after = allActs(records.interventions, records.rates);
+  const flood = after.find((a) => a.cause?.record === act);
   const happened = flood ? [TYPES[type], TYPES.flood] : [TYPES[type]];
   const total = (key) => happened.reduce((sum, t) => sum + (t[key] ?? 0), 0);
   const effects = [];
@@ -207,15 +230,15 @@ export function intervene(records, type, u, v, nowMs) {
   const done = flood ? TYPES.rain.flood.done : TYPES[type].done;
   const lines = [`${done}（${effects.join("・")}）`];
   // この介入で評判が上がって神殿が建ったら、2行目に知らせる
-  const built = civEffects(after).temples.filter((y) => y === year).length;
+  const built = civEffects(after).temples.filter((h) => h === at).length;
   if (built > 0) {
     const count = built > 1 ? `${built}つ` : "";
     const score = signed(built * CONFIG.faith.temple.score);
     lines.push(`神殿が${count}建った（繁栄度 ${score}）`);
   }
   // この介入で、人々が神を恐れはじめたり、恐れがやわらいだりしたら、知らせる
-  const wasBad = moodOf(faithAt(year, acts).reputation) === "bad";
-  const isBad = moodOf(faithAt(year, after).reputation) === "bad";
+  const wasBad = moodOf(faithAt(at, acts).reputation) === "bad";
+  const isBad = moodOf(faithAt(at, after).reputation) === "bad";
   if (!wasBad && isBad)
     lines.push("人々が神を恐れはじめた（人口の伸びが鈍る）");
   if (wasBad && !isBad) lines.push("人々の神への恐れがやわらいだ");
@@ -229,7 +252,7 @@ export function intervene(records, type, u, v, nowMs) {
 // interests は技術への関心、research は研究のたどり方（tech.js の researchAt）、
 // scoreEvents は繁栄度の出来事（神殿の建設も含む）、
 // boosts は人口の育ちやすさが変わる期間（人々が神を恐れて、伸びが鈍るあいだも含む）、
-// losses は人口が減った出来事、temples は都市ごとの神殿が建った歩み（faith.js の templeYears）
+// losses は人口が減った出来事、temples は都市ごとの神殿が建った時点（faith.js の templeTimes）
 export function civEffects(acts) {
   const effects = {
     changes: [],
@@ -241,47 +264,40 @@ export function civEffects(acts) {
   for (const act of acts) {
     const type = TYPES[act.type];
     if (!type) continue; // 知らない種類の記録は使わない
-    const { year } = act;
+    const { at } = act;
     if (type.development) {
-      effects.changes.push({
-        start: year,
-        end: year,
-        amount: type.development,
-      });
+      effects.changes.push({ start: at, end: at, amount: type.development });
     }
     if (type.slow) {
-      // years のあいだ、発展度の伸びが factor 倍になる
-      const { years, factor } = type.slow;
-      const amount = -(1 - factor) * years;
-      effects.changes.push({ start: year, end: year + years, amount });
+      // hours のあいだ、発展度の伸びが factor 倍になる
+      const { hours, factor } = type.slow;
+      const amount = -(1 - factor) * hours;
+      effects.changes.push({ start: at, end: at + hours, amount });
     }
     const tags = CONFIG.techs.interest[act.type];
-    if (tags) effects.interests.push({ worldYear: year, tags });
-    effects.scoreEvents.push({ worldYear: year, score: type.score });
+    if (tags) effects.interests.push({ at, tags });
+    effects.scoreEvents.push({ at, score: type.score });
     if (type.boost) {
-      const { years, factor } = type.boost;
-      effects.boosts.push({ start: year, end: year + years, factor });
+      const { hours, factor } = type.boost;
+      effects.boosts.push({ start: at, end: at + hours, factor });
     }
     if (type.loss) {
-      effects.losses.push({ worldYear: year, factor: 1 - type.loss });
+      effects.losses.push({ at, factor: 1 - type.loss });
     }
     if (type.harvest) {
       // 実りが増えるあいだに、発展度が少しずつ上がる
-      const { after, years, development } = type.harvest;
-      const start = year + after;
-      effects.changes.push({ start, end: start + years, amount: development });
+      const { after, hours, development } = type.harvest;
+      const start = at + after;
+      effects.changes.push({ start, end: start + hours, amount: development });
     }
   }
   // 神殿は、建つたびに繁栄度を上げる。神殿が建つかどうかは人が住む都市（大地の見た目）で決まり、
   // 大地の見た目の移り変わりは発展度と関心だけで決まるので、繁栄度より先に求められる
   effects.research = researchAt(effects);
-  effects.temples = templeYears(acts, effects.research.looks);
-  for (const year of effects.temples) {
-    if (year === null) continue;
-    effects.scoreEvents.push({
-      worldYear: year,
-      score: CONFIG.faith.temple.score,
-    });
+  effects.temples = templeTimes(acts, effects.research.looks);
+  for (const at of effects.temples) {
+    if (at === null) continue;
+    effects.scoreEvents.push({ at, score: CONFIG.faith.temple.score });
   }
   // 人々が神を恐れているあいだは、人口の伸びが鈍る
   for (const span of fearSpans(acts)) {
@@ -290,12 +306,12 @@ export function civEffects(acts) {
   return effects;
 }
 
-// 起きてから歩み after たったあと、歩み years のあいだにある介入 type
+// 時点 h に、起きてから after 時間たったあと、hours 時間のあいだにある介入 type
 // （雨で畑が潤っているあいだ、洪水のあとで畑の実りが増えているあいだなど）
-export function actsWithin(acts, type, worldYear, years, after = 0) {
+export function actsWithin(acts, type, h, hours, after = 0) {
   return acts.filter((act) => {
-    const age = worldYear - act.year;
-    return act.type === type && age >= after && age < after + years;
+    const age = h - act.at;
+    return act.type === type && age >= after && age < after + hours;
   });
 }
 
@@ -307,14 +323,14 @@ export function recentActs(acts, nowMs) {
 
 // ----- 焼けたり壊れたりした建物 -----
 
-// 介入 act で焼けたり壊れたりした建物の区画と、それぞれが建て直される歩み:
+// 介入 act で焼けたり壊れたりした建物の区画と、それぞれが建て直される時点:
 // [{ place, rebuilt }]。町の建物は、介入の前の記録から計算した、その時の町のもの。
 // 火事は火元（現実の時刻で決める）に近い順に share の割合が焼け、
 // 洪水は水の来た所の建物が壊れる。どちらも外側から1棟ずつ建て直す
 function lostPlaces(act, acts) {
   const { target, ruin } = TYPES[act.type];
   const before = acts.filter((other) => other.t < act.t);
-  const civ = civilizationAt(act.year, civEffects(before));
+  const civ = civilizationAt(act.at, civEffects(before));
   const town = townAt(civ.look, civ.buildings);
   let origin;
   let lost;
@@ -336,25 +352,25 @@ function lostPlaces(act, acts) {
   lost.sort((a, b) => gap(b, origin) - gap(a, origin));
   return lost.map((place, k) => ({
     place,
-    rebuilt: act.year + (ruin.years * (k + 1)) / lost.length,
+    rebuilt: act.at + (ruin.hours * (k + 1)) / lost.length,
   }));
 }
 
-// 今（civ の歩み）まだ建て直されていない建物の区画と、焼いたり壊したりした介入の記録:
-// Map（区画 → 記録）。今の町にある区画だけを数える。acts は allActs で洪水を足した記録
+// 今（civ の時点）まだ建て直されていない建物の区画と、焼いたり壊したりした介入:
+// Map（区画 → 介入）。今の町にある区画だけを数える。acts は allActs で洪水を足した介入
 export function ruinsAt(acts, civ) {
   const ruins = new Map();
-  const y = civ.worldYear;
+  const h = civ.hours;
   const recent = acts.filter((act) => {
     const ruin = TYPES[act.type]?.ruin;
-    return ruin && y >= act.year && y - act.year < ruin.years;
+    return ruin && h >= act.at && h - act.at < ruin.hours;
   });
   if (recent.length === 0) return ruins;
   const town = townAt(civ.look, civ.buildings);
   const standing = new Set(town.flatMap((t) => t.places));
   for (const act of recent) {
     for (const { place, rebuilt } of lostPlaces(act, acts)) {
-      if (y < rebuilt && standing.has(place)) ruins.set(place, act);
+      if (h < rebuilt && standing.has(place)) ruins.set(place, act);
     }
   }
   return ruins;

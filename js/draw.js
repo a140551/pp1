@@ -135,8 +135,9 @@ function strokeArc(g, radius, start, end, style) {
     .stroke(style);
 }
 
-// 季節の輪: 1年で1周する。上から時計回りに 春→夏→秋→冬。
-// 今年すでに過ぎた部分を明るく塗り、今の位置に白い点を置く。
+// 季節の輪: 季節のめぐり（春の初めの3月1日から次の3月1日まで）で1周する。
+// 上から時計回りに 春→夏→秋→冬。progress は clock.js の seasonPhase（0〜1）。
+// 春の初めから過ぎた部分を明るく塗り、今の位置に白い点を置く。
 // progress が null（季節のめぐりが速すぎて見えない）なら、4つの季節を同じ薄さで描き、点は置かない
 export function drawSeasonRing(g, progress) {
   const radius = CONFIG.hud.ringRadius;

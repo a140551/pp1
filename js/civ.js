@@ -1,6 +1,7 @@
-// 文明: 時代・時代の質・繁栄度・人口・建物の数・大地の見た目・時の流れ。
+// 文明: 時代・時代の質・繁栄度・人口・建物の数・大地の見た目。
 // 時代の移り変わりは、技術の研究（tech.js）で決まる（核の技術を発明すると次の時代へ。後退しない）。
-// 年数はすべて歩み。画面に出す世界年は、時代ごとの時の流れで歩みから換算する（clock.js）
+// 時点と長さは、すべて発展の時間（時間）。画面に出す世界年は、
+// 時代ごとに、その時代の年数を掛けて求める（clock.js の worldYearOf）
 import { CONFIG } from "./config.js";
 import {
   MS_PER_YEAR,
@@ -31,20 +32,20 @@ function nextQuality(previous) {
 // その出来事で時代が変わったときのため）
 function eventsIn(period, until, scoreEvents) {
   return scoreEvents
-    .filter((e) => e.worldYear > period.start && e.worldYear <= until)
-    .sort((a, b) => a.worldYear - b.worldYear);
+    .filter((e) => e.at > period.start && e.at <= until)
+    .sort((a, b) => a.at - b.at);
 }
 
-// 歩み y までの時代の移り変わりに、終わり・繁栄度（score）・時代の質を付ける。
+// 時点 h までの時代の移り変わりに、終わり・繁栄度（score）・時代の質を付ける。
 // eras は研究でたどった時代の移り変わり（tech.js の researchAt）。
-// scoreEvents は繁栄度の出来事 [{ worldYear, score }]
-function eraPeriods(y, eras, scoreEvents) {
+// scoreEvents は繁栄度の出来事 [{ at, score }]
+function eraPeriods(h, eras, scoreEvents) {
   const periods = eras
-    .filter((p, i) => p.start <= y && eras[i + 1]?.start !== p.start)
+    .filter((p, i) => p.start <= h && eras[i + 1]?.start !== p.start)
     .map((p) => ({ era: p.era, start: p.start }));
   periods.forEach((period, i) => {
     period.end = i + 1 < periods.length ? periods[i + 1].start : null;
-    const until = period.end ?? y;
+    const until = period.end ?? h;
     period.score = eventsIn(period, until, scoreEvents).reduce(
       (sum, e) => sum + e.score,
       0,
@@ -65,60 +66,60 @@ function prosperityBoosts(periods, scoreEvents) {
     let score = 0;
     events.forEach((event, i) => {
       score += event.score;
-      const end = i + 1 < events.length ? events[i + 1].worldYear : until;
+      const end = i + 1 < events.length ? events[i + 1].at : until;
       const factor = Math.min(max, Math.max(min, 1 + perScore * score));
-      if (end > event.worldYear && factor !== 1) {
-        boosts.push({ start: event.worldYear, end, factor });
+      if (end > event.at && factor !== 1) {
+        boosts.push({ start: event.at, end, factor });
       }
     });
   }
   return boosts;
 }
 
-// 時代に入ってから人口が育った年数（時代の質による伸びやすさを掛ける）。
+// 時代に入ってから人口が育った時間（時代の質による伸びやすさを掛ける）。
 // boosts は人口の育ちやすさが変わる期間 { start, end, factor }（雨のあと・繁栄度など）で、
 // そのあいだは factor 倍の速さで育ったものとして数える
-function growthYears(period, y, boosts) {
+function growthHours(period, h, boosts) {
   const growth = CONFIG.qualities[period.quality].growth;
-  let years = Math.max(0, y - period.start);
+  let hours = Math.max(0, h - period.start);
   for (const boost of boosts) {
     const from = Math.max(period.start, boost.start);
-    const to = Math.min(y, boost.end);
-    if (to > from) years += (to - from) * (boost.factor - 1);
+    const to = Math.min(h, boost.end);
+    if (to > from) hours += (to - from) * (boost.factor - 1);
   }
-  return Math.max(0, years) * growth;
+  return Math.max(0, hours) * growth;
 }
 
-// 時代に入ったときの人口 p0 から、歩み y の人口を求める。
-// 人口は時代の目安に近づいていく。最後の時代は、歩み1ごとに増え続ける。
-// losses（災いで人が減った出来事 { worldYear, factor }。起きた順）の時点で、
+// 時代に入ったときの人口 p0 から、時点 h の人口を求める。
+// 人口は時代の目安に近づいていく。最後の時代は、1時間ごとに増え続ける。
+// losses（災いで人が減った出来事 { at, factor }。起きた順）の時点で、
 // 人口を factor 倍にして、そこからまた育てる
-function populationIn(period, p0, y, boosts, losses = []) {
+function populationIn(period, p0, h, boosts, losses = []) {
   const era = CONFIG.eras[period.era];
-  // 歩み a の人口 p が、b までに育った人口
+  // 時点 a の人口 p が、b までに育った人口
   const grow = (p, a, b) => {
-    const g = growthYears(period, b, boosts) - growthYears(period, a, boosts);
-    if (era.populationPerYear) return p + era.populationPerYear * g;
-    const rest = Math.exp(-g / CONFIG.eraGrowthYears);
+    const g = growthHours(period, b, boosts) - growthHours(period, a, boosts);
+    if (era.populationPerHour) return p + era.populationPerHour * g;
+    const rest = Math.exp(-g / CONFIG.eraGrowthHours);
     return era.population + (p - era.population) * rest;
   };
   let population = p0;
   let from = period.start;
   for (const loss of losses) {
-    if (loss.worldYear <= period.start || loss.worldYear > y) continue;
-    population = grow(population, from, loss.worldYear) * loss.factor;
-    from = loss.worldYear;
+    if (loss.at <= period.start || loss.at > h) continue;
+    population = grow(population, from, loss.at) * loss.factor;
+    from = loss.at;
   }
-  return grow(population, from, y);
+  return grow(population, from, h);
 }
 
 // 建物の数: 人口が「前の時代の目安」から「この時代の目安」までの、どこにいるかで決める
-function buildingsIn(period, population, y, boosts) {
+function buildingsIn(period, population, h, boosts) {
   const era = CONFIG.eras[period.era];
   const [atStart, atFull] = era.buildings;
-  if (era.buildingsPerYear) {
-    const years = growthYears(period, y, boosts);
-    return Math.floor(atStart + era.buildingsPerYear * years);
+  if (era.buildingsPerHour) {
+    const hours = growthHours(period, h, boosts);
+    return Math.floor(atStart + era.buildingsPerHour * hours);
   }
   const previous = CONFIG.eras[period.era - 1];
   const low = previous ? previous.population : CONFIG.firstPopulation;
@@ -127,18 +128,16 @@ function buildingsIn(period, population, y, boosts) {
   return Math.round(atStart + (atFull - atStart) * f);
 }
 
-// 歩み y の文明のようす（毎フレーム、記録から計算し直す）。
+// 時点 h（発展の時間）の文明のようす（毎フレーム、記録から計算し直す）。
 // effects は介入の影響（interventions.js の civEffects）:
 // changes（発展度の増減）・interests（技術への関心）・scoreEvents（繁栄度の出来事）・
 // boosts（人口が育ちやすい期間）・losses（災いで人が減った出来事）・
 // research（研究のたどり方。なければここで求める）
-export function civilizationAt(y, effects = {}) {
+export function civilizationAt(h, effects = {}) {
   const { scoreEvents = [], boosts = [] } = effects;
-  const losses = [...(effects.losses ?? [])].sort(
-    (a, b) => a.worldYear - b.worldYear,
-  );
+  const losses = [...(effects.losses ?? [])].sort((a, b) => a.at - b.at);
   const research = effects.research ?? researchAt(effects);
-  const periods = eraPeriods(y, research.eras, scoreEvents);
+  const periods = eraPeriods(h, research.eras, scoreEvents);
   const allBoosts = [...boosts, ...prosperityBoosts(periods, scoreEvents)];
   // 人口は、時代ごとに「入ったときの人口」から順に求める。
   // 建物の数は、災いで人が減らなかったときの人口（unharmed）で決める
@@ -147,35 +146,34 @@ export function civilizationAt(y, effects = {}) {
   let unharmed = population;
   for (const period of periods) {
     period.startPopulation = population;
-    const end = period.end ?? y;
+    const end = period.end ?? h;
     population = populationIn(period, population, end, allBoosts, losses);
     unharmed = populationIn(period, unharmed, end, allBoosts);
   }
   const current = periods[periods.length - 1];
-  const development = developmentAt(research.profile, y);
+  const development = developmentAt(research.profile, h);
   const startCost = costBefore(current.era);
-  const next = research.inventions.find((i) => i.year > y) ?? null;
+  const next = research.inventions.find((i) => i.at > h) ?? null;
   return {
-    worldYear: y, // 歩み
-    // 歩みを、この世界の世界年（人類誕生から何年）に直す
-    yearOf: (step) => worldYearOf(step, research.eras),
+    hours: h, // 今の時点（発展の時間）
+    // 時点（発展の時間）を、この世界の世界年（人類誕生から何年）に直す
+    yearOf: (at) => worldYearOf(at, research.eras),
     development,
     research,
     periods,
     current,
     era: CONFIG.eras[current.era],
-    flow: CONFIG.eras[current.era].flow, // 今の時の流れ（歩み1で進む世界年）
-    look: stageAt(research.looks, y).look, // 今の大地の見た目
+    look: stageAt(research.looks, h).look, // 今の大地の見た目
     prosperity: current.score, // 今の時代の繁栄度
-    inventions: research.inventions.filter((i) => i.year <= y),
-    next, // 研究中の技術 { tech, year（発明する見込みの歩み）, start }。すべて発明したら null
+    inventions: research.inventions.filter((i) => i.at <= h),
+    next, // 研究中の技術 { tech, at（発明する見込みの時点）, start }。すべて発明したら null
     // 今の時代の進み具合（0〜1）: この時代の技術に使った発展度の割合
     eraProgress: Math.min(
       1,
       Math.max(0, (development - startCost) / eraCost(current.era)),
     ),
     population,
-    buildings: buildingsIn(current, unharmed, y, allBoosts),
+    buildings: buildingsIn(current, unharmed, h, allBoosts),
   };
 }
 
@@ -203,11 +201,10 @@ export function formatInstitutions(civ) {
 }
 
 // 例: 次の発明「青銅器」まで あと 312年（現実の 3時間7分）
-// 現実の残り時間は、今の倍率のまま進んだときのもの（rate は歩みの倍率）
+// 現実の残り時間は、今の倍率 rate のまま進んだときのもの
 export function formatNextTech(civ, rate) {
   if (!civ.next) return "すべての技術を発明した";
-  const steps = civ.next.year - civ.worldYear;
-  const years = formatYears(steps * civ.flow);
-  const real = formatDuration((steps * MS_PER_YEAR) / rate);
-  return `次の発明「${civ.next.tech.name}」まで あと ${years}（現実の ${real}）`;
+  const left = civ.yearOf(civ.next.at) - civ.yearOf(civ.hours); // あと何年か
+  const real = formatDuration((left * MS_PER_YEAR) / rate);
+  return `次の発明「${civ.next.tech.name}」まで あと ${formatYears(left)}（現実の ${real}）`;
 }

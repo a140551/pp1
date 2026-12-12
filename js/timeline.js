@@ -6,7 +6,7 @@
 // 行が多いときは、ホイールか、指でなぞってスクロールする。
 // 開いているあいだは、押したことが大地（介入）まで届かないようにする
 import { CONFIG } from "./config.js";
-import { formatDateTime, formatYearSeason } from "./clock.js";
+import { formatDateTime, formatWorldDate } from "./clock.js";
 import {
   createButton,
   drawPanelBg,
@@ -43,7 +43,7 @@ const MODES = {
 // 書いてある文字（yearText・dateText）を持つ行（tech.js の techBook）
 function cellsOf(entry) {
   return {
-    year: entry.yearText ?? formatYearSeason(entry.world),
+    year: entry.yearText ?? formatWorldDate(entry.world),
     date: entry.dateText ?? formatDateTime(new Date(entry.t)),
     text: entry.text,
   };

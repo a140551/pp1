@@ -1,16 +1,15 @@
 // 設定: 時代・色・大きさなど、遊びながら調整する数値をまとめる
 
 export const CONFIG = {
-  // 世界の始まり（歩み 0・世界年 0）: 2026年12月11日 0:00（日本時間）
+  // ゲームの開始（経過時間 0・世界年 0年1月1日0時）: 2026年12月11日 0:00（日本時間）
   worldStart: Date.parse("2026-12-11T00:00:00+09:00"),
-  // 標準の倍率: 8,760倍（現実の1時間で歩み1。世界年は、時代ごとの時の流れ eras[].flow を掛けて進む）
-  standardRate: 8760,
-  // 記録を保存する localStorage のキー
-  storageKey: "god-history-v1",
+  // 記録を保存する localStorage のキー（倍率の記録の形にしたので、前の形の記録とは別のキー）
+  storageKey: "god-history-v3",
 
   // 時代（spec 3）。その時代の核の技術（techs の core）を発明すると、次の時代に入る。
   // 時代は後退しない。
-  // flow は時の流れ（歩み1で進む世界年）、look は大地の見た目
+  // years は時代の年数（発展の時間の1時間に進む世界年。時代の長さを世界年で決める）、
+  // look は大地の見た目
   // （0 焚き火と小屋・1 村と畑・2 都市・3 工業・4 現代）、
   // population はこの時代のあいだに人口が近づいていく目安、
   // buildings は建物の数 [時代に入ったとき, 人口が目安に届いたとき]、
@@ -19,7 +18,7 @@ export const CONFIG = {
     {
       name: "先史時代",
       stage: "第一段階",
-      flow: 200,
+      years: 200,
       look: 0,
       population: 150,
       buildings: [2, 8],
@@ -41,7 +40,7 @@ export const CONFIG = {
     {
       name: "古代",
       stage: "第二段階",
-      flow: 100,
+      years: 100,
       look: 1,
       population: 1500,
       buildings: [6, 36],
@@ -71,7 +70,7 @@ export const CONFIG = {
     {
       name: "中世",
       stage: "第三段階前期",
-      flow: 20,
+      years: 20,
       look: 2,
       population: 8000,
       buildings: [30, 60],
@@ -101,7 +100,7 @@ export const CONFIG = {
     {
       name: "近世",
       stage: "第三段階",
-      flow: 7,
+      years: 7,
       look: 2,
       population: 30000,
       buildings: [48, 84],
@@ -127,7 +126,7 @@ export const CONFIG = {
     {
       name: "近代",
       stage: "第四段階",
-      flow: 3,
+      years: 3,
       look: 3,
       population: 150000,
       buildings: [24, 64],
@@ -149,7 +148,7 @@ export const CONFIG = {
     {
       name: "現代",
       stage: "第四段階（情報）",
-      flow: 1.5,
+      years: 1.5,
       look: 4,
       population: 600000,
       buildings: [30, 60],
@@ -173,15 +172,15 @@ export const CONFIG = {
       ],
     },
     {
-      // 最後の時代は、都市が育ち続ける（歩み1ごとに人口と建物が増える）。
-      // 時の流れは仮（グラフィックの改善で、太陽系〜宇宙の広がりに合わせて決める）
+      // 最後の時代は、都市が育ち続ける（1時間ごとに人口と建物が増える）。
+      // 時代の年数は仮（グラフィックの改善で、太陽系〜宇宙の広がりに合わせて決める）
       name: "未来",
       stage: "第五段階",
-      flow: 2,
+      years: 2,
       look: 4,
-      populationPerYear: 20000,
+      populationPerHour: 20000,
       buildings: [60],
-      buildingsPerYear: 0.3,
+      buildingsPerHour: 0.3,
       institutions: [
         {
           name: "共有財産",
@@ -195,7 +194,8 @@ export const CONFIG = {
     },
   ],
   firstPopulation: 30, // 人類誕生のときの人口
-  eraGrowthYears: 12, // 人口が目安に近づく速さ（この歩みで、目安までの約6割が埋まる）
+  // 時間で書く長さは、発展の時間（世界年では、時代の年数を掛けた長さ。現実の長さは倍率で決まる）
+  eraGrowthHours: 12, // 人口が目安に近づく速さ（この時間で、目安までの約6割が埋まる）
   // 繁栄度（その時代のあいだの恵み・ひらめき・神殿の建設で上がり、災いで下がる）。
   // 時代が変わるとき、golden 以上なら次の時代は黄金時代、dark 以下なら暗黒時代。
   // その時代の人口の伸びやすさは 1 ＋ perScore × 繁栄度（min〜max に収める）
@@ -208,8 +208,8 @@ export const CONFIG = {
   // core はその時代の核の技術（発明すると次の時代へ。ほかの5つをすべて発明したあとに研究する）、
   // look は発明すると変わる大地の見た目
   techs: {
-    minRate: 0.2, // 災いで鈍っても、発展度は歩み1でこれより遅くは伸びない
-    interestHalfLife: 48, // 介入から生まれた関心が半分になる歩み
+    minRate: 0.2, // 災いで鈍っても、発展度は1時間でこれより遅くは伸びない
+    interestHalfLife: 48, // 介入から生まれた関心が半分になる時間
     // 介入ごとの、関心の向きと強さ
     interest: {
       rain: { water: 1, food: 1 },
@@ -624,12 +624,12 @@ export const CONFIG = {
   // 時代が変わったときに、画面の真ん中に出す知らせの長さ（現実のミリ秒）
   eraBannerMs: 6000,
 
-  // 神の介入（spec の表）。並べた順にボタンを置く。年数はすべて歩み。
+  // 神の介入（spec の表）。並べた順にボタンを置く。hours・after はすべて、発展の時間の時間。
   // development は発展度の上乗せ（減らす介入はない）、slow は発展度の伸びが鈍るあいだ
-  // （years のあいだ、伸びが factor 倍）、score は繁栄度、reputation は神の評判の増減。
+  // （hours のあいだ、伸びが factor 倍）、score は繁栄度、reputation は神の評判の増減。
   // color はボタンと目印の色（恵みは青と金、災いは赤）。target は起こせる場所（land: 大地のどこでも、
   // town: 人が住む所。押した所にいちばん近い所で起きる。river: 川の近く）。
-  // ruin は建物が焼けたり壊れたりする介入（years かけて1棟ずつ建て直す）。look は演出の色
+  // ruin は建物が焼けたり壊れたりする介入（hours かけて1棟ずつ建て直す）。look は演出の色
   interventions: {
     shownMs: 6000, // すぐ起きる演出を見せる長さ（現実のミリ秒）
     townArea: 1.3, // 人が住む所で起きる介入の範囲（都市の広がりを 1 とする。この中を押すと選べる）
@@ -644,9 +644,9 @@ export const CONFIG = {
         reputation: 10,
         done: "雨が降り、畑が潤った", // 起こしたときの知らせ
         area: { u: 0.12, v: 0.08 }, // 雨の降る広さ（半径）
-        boost: { years: 5, factor: 1.5 }, // 歩み5のあいだ、人口が1.5倍の速さで育つ
-        // 洪水のあとから数えて、歩み20以内に3回目を降らせると、川があふれて洪水になる
-        flood: { count: 3, years: 20, done: "雨が降り続き、川があふれた" },
+        boost: { hours: 5, factor: 1.5 }, // 5時間のあいだ、人口が1.5倍の速さで育つ
+        // 洪水のあとから数えて、20時間以内に3回目を降らせると、川があふれて洪水になる
+        flood: { count: 3, hours: 20, done: "雨が降り続き、川があふれた" },
         look: { ground: 0x1d3350, streak: 0x9fbde0, cloud: 0x8794a6 },
       },
       // 恵み
@@ -665,12 +665,12 @@ export const CONFIG = {
         name: "火事",
         color: 0xf08377,
         target: "town",
-        slow: { years: 3, factor: 0.5 },
+        slow: { hours: 3, factor: 0.5 },
         score: -2,
         reputation: -15,
         done: "火事が起き、建物が焼けた",
-        // 町の建物の share の割合（most 棟まで）が焼け、歩み3かけて1棟ずつ建て直す
-        ruin: { share: 0.35, most: 12, years: 3 },
+        // 町の建物の share の割合（most 棟まで）が焼け、3時間かけて1棟ずつ建て直す
+        ruin: { share: 0.35, most: 12, hours: 3 },
         look: { glow: 0xff7a3d, smoke: 0x3d3836 },
       },
       // 災い
@@ -678,7 +678,7 @@ export const CONFIG = {
         name: "洪水",
         color: 0xf08377,
         target: "river",
-        slow: { years: 5, factor: 0.5 },
+        slow: { hours: 5, factor: 0.5 },
         score: -2,
         reputation: -15,
         done: "川があふれ、川沿いの建物が壊れた",
@@ -686,16 +686,16 @@ export const CONFIG = {
         // 川岸からこの幅の中を押すと選べる
         area: { u: 0.14, v: 0.12 },
         loss: 0.15, // 人口がすぐに減る割合
-        ruin: { years: 5 }, // 水の来た所の建物が壊れ、歩み5かけて1棟ずつ建て直す
-        // 歩み5後から歩み10のあいだ、水の来た所の畑の実りが増え、そのあいだに発展度が少しずつ2上がる
-        harvest: { after: 5, years: 10, development: 2 },
+        ruin: { hours: 5 }, // 水の来た所の建物が壊れ、5時間かけて1棟ずつ建て直す
+        // 5時間後から10時間のあいだ、水の来た所の畑の実りが増え、そのあいだに発展度が少しずつ2上がる
+        harvest: { after: 5, hours: 10, development: 2 },
         look: { water: 0x6f9cc8, foam: 0xe4eef7 },
       },
     },
   },
   // 神の評判と信仰（spec 5）。評判は −limit〜+limit に収める
   faith: {
-    halfLife: 50, // 評判が半分になるまでの歩み（人々は少しずつ忘れる）
+    halfLife: 50, // 評判が半分になるまでの時間（人々は少しずつ忘れる）
     limit: 100,
     good: 40, // 評判がこの値以上なら善い神
     fear: -40, // 評判がこの値以下なら悪い神（人々は神を恐れる）
@@ -725,22 +725,20 @@ export const CONFIG = {
     // 左手前は、手前の木に隠れる町があるため）
     altar: { u: 0.75, v: 0.95 },
   },
-  // 速さのスライダー。位置 p（0〜1）と倍率は、倍率 ＝ maxRate の p 乗で対応させる。
-  // 倍率は歩みの進む速さ（標準の 8,760倍で、現実の1時間に歩み1）
+  // 時の速さのスライダー。倍率（世界年が現実の何倍で進むか）を、1倍（現実と同じ）から
+  // max 倍まで変える。どの時代でも同じ範囲で、初めは1倍。
+  // 位置 p（0〜1）と倍率は、倍率 ＝ max の p 乗で対応させる。倍率は整数のきざみにする
   speed: {
-    maxRate: 525600, // いちばん速い倍率: 標準の60倍（現実の1分で歩み1）
-    // 目盛り（倍率と、標準の何倍かの名前）。標準の倍率（standardRate）の目盛りには印を付ける
+    max: 876000, // いちばん大きい倍率（現実の1時間 ＝ 100年）
+    // 目盛り（倍率と、その名前）
     ticks: [
-      { rate: 1, name: "1/8760倍" },
-      { rate: 365, name: "1/24倍" },
-      { rate: 8760, name: "1倍" },
-      { rate: 52560, name: "6倍" },
-      { rate: 525600, name: "60倍" },
+      { rate: 1, name: "現実と同じ" },
+      { rate: 8760, name: "1時間＝1年" },
+      { rate: 876000, name: "1時間＝100年" },
     ],
     snap: 0.01, // 目盛りからこの距離まで（溝の長さを 1 とする）は、目盛りの倍率に合わせる
-    saveEveryMs: 500, // 動かしているあいだ、速さの記録に足す間隔（現実のミリ秒。これより短くしない）
+    saveEveryMs: 500, // 動かしているあいだ、倍率の記録に足す間隔（現実のミリ秒。これより短くしない）
     color: 0xa9d0f5, // 溝のうち、つまみより左の色
-    mark: 0xf2c84b, // 標準の印の色
     limit: "時間は止めることも、戻すこともできない", // 左端よりさらに左へ動かしたときの知らせ
   },
   // 神の力（介入に使う力）。現実の時間でたまり、倍率を変えてもたまり方は変わらない
@@ -762,7 +760,7 @@ export const CONFIG = {
     columnGap: 12, // 世界年・現実の日時・出来事のあいだ
     lastSeenEveryMs: 10000, // 開いているあいだ、最後に見ていた時刻を保存する間隔（現実のミリ秒）
   },
-  // 画面の下の枠（上の段に速さのスライダー、中の段に神の力、下の段に介入のボタン）
+  // 画面の下の枠（上の段に時の速さのスライダー、中の段に神の力、下の段に介入のボタン）
   ui: {
     buttonWidth: 128, // ボタンの幅（いちばん長い名前が入らなければ広げる。スライダーの幅もこれで決まる）
     buttonHeight: 44,
@@ -778,6 +776,10 @@ export const CONFIG = {
   font: '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif',
   // 数字の幅がそろう書体（時刻の数字が左右にぶれないように）
   digitFont: 'Consolas, "SF Mono", Menlo, "Courier New", monospace',
+  // 数字の幅がそろい、日本語も書ける書体（世界年の月・日・時と経過時間のように、数字が
+  // 次々に変わる行に使う。日本語の字は、うしろの書体で書く）
+  numberFont:
+    'Consolas, "SF Mono", Menlo, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, monospace',
   color: {
     skyTop: 0x16223d,
     skyBottom: 0x46699c,
@@ -785,7 +787,7 @@ export const CONFIG = {
     text: 0xf4f6fb,
     subText: 0xa9b6cf,
   },
-  // 季節の名前と色（世界年の小数部分が 0〜0.25 春、〜0.5 夏、〜0.75 秋、〜1 冬）
+  // 季節の名前と色（世界年の暦の月で決める: 3〜5月 春、6〜8月 夏、9〜11月 秋、12〜2月 冬）
   seasons: [
     { name: "春", color: 0xf4a6c8 },
     { name: "夏", color: 0x5ccf7f },
@@ -808,7 +810,7 @@ export const CONFIG = {
     seed: 20261211, // 木の場所を決める乱数の種（同じ種なら、いつも同じ景色）
     horizonGap: 36, // 上の表示の下から地平線までの間隔
     horizonMin: 0.34, // 地平線の高さの下限（画面の高さに対する割合）
-    seasonSteps: 96, // 1年を何段階に分けて色を変えるか（多いほどなめらか）
+    seasonSteps: 96, // 1年（季節のめぐり）を何段階に分けて色を変えるか（多いほどなめらか）
     // 季節の色: [春, 夏, 秋, 冬] のそれぞれのまんなかの色。そのあいだはなめらかにつなぐ
     seasonColors: {
       ground: [0x6fa35c, 0x4f8f45, 0xa58c4a, 0xcfd8e2], // 大地（冬は雪）
@@ -845,7 +847,7 @@ export const CONFIG = {
     buildingScale: 1.25, // 建物の大きさ（木の大きさを 1 とする）
     campRadius: 0.55, // 焚き火と小屋のころの、小屋の輪の大きさ（都市の広がりを 1 とする）
     campHuts: 8, // 野営地の小屋の数（先史時代の建物の数の上限）
-    // 季節が速すぎて見えないときに止める季節（1年の進み具合。0.375 は夏のまんなか）
+    // 季節が速すぎて見えないときに止める季節（季節のめぐりの進み具合。0 が春の初め、0.375 は夏のまんなか）
     fastSeason: 0.375,
     wall: { radius: 1.12, height: 0.3 }, // 城壁の輪の大きさと、壁の高さ（建物の大きさが基準）
     // 道（都市の見た目から）: [始まり, 終わり] の2点 [u, v] を結ぶ。川と交わる所に橋を架ける

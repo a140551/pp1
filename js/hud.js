@@ -3,14 +3,16 @@
 import { CONFIG } from "./config.js";
 import {
   seasonIndex,
+  seasonPhase,
   seasonShown,
-  yearProgress,
-  realTimeAtWorldYear,
+  realTimeAt,
   formatClockCaption,
+  formatElapsed,
+  formatMonthDay,
+  formatMultiplier,
+  formatPace,
   formatTime,
-  formatRate,
   formatWorldYear,
-  formatDayOfYear,
 } from "./clock.js";
 import { formatCivStats, formatInstitutions, formatNextTech } from "./civ.js";
 import {
@@ -35,14 +37,19 @@ import {
 // 上の表示を作って舞台に置く。戻り値は { layout, update, bottom }
 export function createHud(app, records) {
   let panelsBottom = 0; // 4つの枠のうち、いちばん下の枠の下の端
-  // 左上: この世界の時間（季節の輪・世界年と季節・その年の何日目か）
+  // 左上: この世界の時間（季節の輪・世界年・その年の月と日と時と季節）
   const worldPanel = new PIXI.Container();
   const worldBg = new PIXI.Graphics();
   const ring = new PIXI.Graphics();
   const ringLabel = makeText({ fontSize: 22, fontWeight: "bold" });
   const worldCaption = makeText({ fontSize: 14, fill: CONFIG.color.subText });
   const yearText = makeText({ fontSize: 28, fontWeight: "bold" });
-  const dayText = makeText({ fontSize: 14, fill: CONFIG.color.subText });
+  // 月・日・時は毎フレーム変わるので、数字の幅がそろう書体で書く（枠の幅が揺れないように）
+  const dayText = makeText({
+    fontFamily: CONFIG.numberFont,
+    fontSize: 14,
+    fill: CONFIG.color.subText,
+  });
   ringLabel.anchor.set(0.5);
   worldCaption.text = "この世界の時間";
   worldPanel.addChild(worldBg, ring, ringLabel);
@@ -70,7 +77,7 @@ export function createHud(app, records) {
   let meterDrawn = null; // 描いてあるメーターの「評判・幅」
   let reputationColor = null; // 評判の文字の色
 
-  // 右上: 現実の時刻と、今の倍率
+  // 右上: 現実の時刻と、ゲームの開始からの経過時間と、今の倍率と進み方
   const clockPanel = new PIXI.Container();
   const clockBg = new PIXI.Graphics();
   const dateText = makeText({ fontSize: 14, fill: CONFIG.color.subText });
@@ -79,11 +86,18 @@ export function createHud(app, records) {
     fontSize: 36,
     fontWeight: "bold",
   });
+  const elapsedText = makeText({ fontFamily: CONFIG.numberFont, fontSize: 15 });
+  const multiplierText = makeText({ fontSize: 14 });
   const rateText = makeText({ fontSize: 14, fill: CONFIG.color.subText });
-  dateText.anchor.set(1, 0);
-  timeText.anchor.set(1, 0);
-  rateText.anchor.set(1, 0);
-  clockPanel.addChild(clockBg, dateText, timeText, rateText);
+  const clockLines = [
+    dateText,
+    timeText,
+    elapsedText,
+    multiplierText,
+    rateText,
+  ];
+  for (const text of clockLines) text.anchor.set(1, 0);
+  clockPanel.addChild(clockBg, ...clockLines);
   app.stage.addChild(clockPanel);
 
   // 上の真ん中: 文明（今の時代と段階と質・制度・発展度・人口・建物・繁栄度・次の発明まで・
@@ -175,10 +189,13 @@ export function createHud(app, records) {
   function layoutClockPanel() {
     const { padding } = CONFIG.hud;
     const width =
-      Math.max(dateText.width, timeText.width, rateText.width) + padding * 2;
-    dateText.position.set(width - padding, padding);
-    timeText.position.set(width - padding, dateText.y + dateText.height);
-    rateText.position.set(width - padding, timeText.y + timeText.height);
+      Math.max(...clockLines.map((text) => text.width)) + padding * 2;
+    // 上から順に、右の端をそろえて並べる
+    let y = padding;
+    for (const text of clockLines) {
+      text.position.set(width - padding, y);
+      y += text.height;
+    }
     const height = rateText.y + rateText.height + padding * 0.8;
     drawPanelBg(clockBg, width, height);
     return { width, height };
@@ -314,7 +331,7 @@ export function createHud(app, records) {
     if (periods.length > 1) {
       const quality = CONFIG.qualities[current.quality];
       events.push({
-        at: realTimeAtWorldYear(current.start, nowMs, records.speeds),
+        at: realTimeAt(current.start, nowMs, records.rates, civ.research.eras),
         caption: "新しい時代",
         title: civ.era.name,
         note: `${civ.era.stage}・${quality.name}`,
@@ -374,13 +391,12 @@ export function createHud(app, records) {
   }
 
   // 毎フレーム: main.js が計算した「世界の今」を受け取って、表示を更新する。
-  // civ は今の文明（civ.js）、rate は今の倍率、ruined は、まだ建て直されていない建物の数。
+  // rate は今の倍率、worldYear は今の世界年（倍率の記録から求めたもの）、
+  // civ は今の文明（civ.js）、ruined は、まだ建て直されていない建物の数。
   // faith は神の評判（faith.js の faithAt）。
-  // 世界年は、歩み（civ.worldYear）を時の流れで直したもの。季節は、めぐりが速すぎて
-  // 見えないときは書かない
-  function update({ now, nowMs, rate, civ, ruined, faith }) {
-    const worldYear = civ.yearOf(civ.worldYear);
-    const showSeason = seasonShown(rate, civ.flow);
+  // 季節は、めぐりが速すぎて見えないときは書かない
+  function update({ now, nowMs, rate, worldYear, civ, ruined, faith }) {
+    const showSeason = seasonShown(rate);
     const season = CONFIG.seasons[seasonIndex(worldYear)];
     const quality = CONFIG.qualities[civ.current.quality];
     if (quality.color !== qualityColor) {
@@ -388,17 +404,17 @@ export function createHud(app, records) {
       qualityText.style.fill = quality.color;
     }
 
+    // 月・日・時の行は毎フレーム変わるので、文字の幅が変わったときだけ並べ直す
+    const dayWidth = dayText.width;
+    setText(dayText, formatMonthDay(worldYear, showSeason));
     const changes = [
+      dayText.width !== dayWidth,
       setText(dateText, formatClockCaption(now)),
       setText(timeText, formatTime(now)),
-      setText(rateText, formatRate(rate, civ.flow)),
-      setText(yearText, formatWorldYear(worldYear, showSeason)),
-      setText(
-        dayText,
-        showSeason
-          ? formatDayOfYear(worldYear)
-          : "季節はめぐりが速すぎて見えない",
-      ),
+      setText(elapsedText, formatElapsed(nowMs)),
+      setText(multiplierText, formatMultiplier(rate)),
+      setText(rateText, formatPace(rate)),
+      setText(yearText, formatWorldYear(worldYear)),
       setText(civCaption, `文明　${civ.era.stage}`),
       setText(eraText, civ.era.name),
       setText(qualityText, quality.name),
@@ -432,7 +448,7 @@ export function createHud(app, records) {
       ? season
       : { name: "―", color: CONFIG.color.subText };
     if (setText(ringLabel, label.name)) ringLabel.style.fill = label.color;
-    drawSeasonRing(ring, showSeason ? yearProgress(worldYear) : null);
+    drawSeasonRing(ring, showSeason ? seasonPhase(worldYear) : null);
     if (changes.includes(true)) layoutPanels();
     updateReputation(faith.reputation);
     drawEraProgress(civ);
