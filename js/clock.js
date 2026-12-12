@@ -1,14 +1,13 @@
 // 時間: 今の時刻・世界年・季節・世界年と現実の時刻の行き来と、時間の書き方
 import { CONFIG } from "./config.js";
-import { DEBUG_HOURS } from "./debug.js";
 
 // 1年（365日）のミリ秒: 31,536,000,000
 export const MS_PER_YEAR = 365 * 24 * 60 * 60 * 1000;
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
-// 今の時刻（毎回 Date から取る。確認モードのときだけ、決めた時間だけずらす）
+// 今の時刻（毎回 Date から取る）
 export function getNow() {
-  return new Date(Date.now() + DEBUG_HOURS * 60 * 60 * 1000);
+  return new Date();
 }
 
 // 世界年 ＝ Σ（区間の現実の長さ[ms] × その区間の倍率）÷ 1年のミリ秒

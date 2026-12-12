@@ -1,6 +1,5 @@
 // 保存: 記録を localStorage に読み書きする
 import { CONFIG } from "./config.js";
-import { DEBUG } from "./debug.js";
 
 // 記録の形: { version, firstOpened, speeds: [{ t, rate }, …], interventions: [{ type, u, v, t, year }, …] }
 // ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）
@@ -9,8 +8,8 @@ import { DEBUG } from "./debug.js";
 // ・religion: 宗教の誕生 { t, year }（生まれた介入の現実の時刻と世界年。生まれるまでは、ない）
 // ・lastSeen: 最後に見ていた現実の時刻（ミリ秒。「留守の間に起きたこと」に使う）
 
-// 記録を保存するキー（確認用: 確認モードのときは別のキーにする。release の前に外す）
-const STORAGE_KEY = DEBUG ? `${CONFIG.storageKey}-debug` : CONFIG.storageKey;
+// 記録を保存するキー
+const STORAGE_KEY = CONFIG.storageKey;
 
 function loadRecords() {
   try {

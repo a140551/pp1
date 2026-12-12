@@ -16,7 +16,6 @@ import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
 import { createUi } from "./ui.js";
 import { createTimeline } from "./timeline.js";
-import { createDebugBadge } from "./debug.js"; // 確認用（release の前に外す）
 
 async function main() {
   // ページを開いたら、まず記録（速さと介入）を読む（なければ作る）
@@ -47,7 +46,6 @@ async function main() {
     changeRate: (rate, t) => addSpeed(records, { t, rate }),
     openTimeline: () => timeline.open(),
   });
-  const layoutDebugBadge = createDebugBadge(app); // 確認用（release の前に外す）
   // 年表（いちばん手前。開いているあいだは、ほかを押せない）
   const timeline = createTimeline(app);
 
@@ -59,7 +57,6 @@ async function main() {
     hudBottom = hud.bottom();
     sky.layout(world.layout(hudBottom));
     ui.layout();
-    layoutDebugBadge(hudBottom);
     timeline.layout();
   }
 
