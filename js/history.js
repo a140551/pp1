@@ -1,13 +1,13 @@
 // 年表: 時代の変わり目・技術の発明・介入・宗教の誕生を、世界年と現実の日時とともに集める
 // （描かずに計算だけ）。どれも記録と今の時刻から毎回求め直す（年表の中身を別に保存しない）。
 // 「留守の間に起きたこと」（閉じていたあいだの時代の変わり目と技術の発明）も、ここで求める。
-// at は時点（発展の時間）、world は画面に出す世界年（civ.js の yearOf で時点から直す）
+// at と world は、どちらも出来事の世界年
 import { CONFIG } from "./config.js";
 import {
   formatDateTime,
   formatDuration,
   formatYears,
-  realTimeAt,
+  realTimeOfYear,
   worldYearAt,
 } from "./clock.js";
 
@@ -29,8 +29,8 @@ function eraEvents(civ, nowMs, rates) {
     return {
       kind: "era",
       at: period.start,
-      world: civ.yearOf(period.start),
-      t: realTimeAt(period.start, nowMs, rates, civ.research.eras),
+      world: period.start,
+      t: realTimeOfYear(period.start, nowMs, rates),
       text,
       color: quality.color,
     };
@@ -42,8 +42,8 @@ function techEvents(civ, nowMs, rates) {
   return civ.inventions.map(({ tech, at }) => ({
     kind: "tech",
     at,
-    world: civ.yearOf(at),
-    t: realTimeAt(at, nowMs, rates, civ.research.eras),
+    world: at,
+    t: realTimeOfYear(at, nowMs, rates),
     text: `${tech.name}を発明した`,
     color: CONFIG.techs.color,
   }));
@@ -75,18 +75,24 @@ export function historyAt({ nowMs, rates, acts, civ, religion }) {
     ...techEvents(civ, nowMs, rates),
   ];
   for (const act of acts) {
-    if (act.at > civ.hours) continue;
+    if (act.at > civ.year) continue;
     // 雨が続いて起きた洪水は、雨の知らせの洪水の文にする
     const text = act.cause ? TYPES.rain.flood.done : TYPES[act.type].done;
     const color = TYPES[act.type].color;
-    const world = civ.yearOf(act.at);
-    events.push({ kind: "act", at: act.at, world, t: act.t, text, color });
+    events.push({
+      kind: "act",
+      at: act.at,
+      world: act.at,
+      t: act.t,
+      text,
+      color,
+    });
   }
   if (religion) {
     events.push({
       kind: "religion",
       at: religion.at,
-      world: civ.yearOf(religion.at),
+      world: religion.at,
       t: religion.t,
       text: "神を信じる宗教が生まれた",
       color: CONFIG.faith.colors.good,

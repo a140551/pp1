@@ -5,7 +5,7 @@ import {
   seasonIndex,
   seasonPhase,
   seasonShown,
-  realTimeAt,
+  realTimeOfYear,
   formatClockCaption,
   formatElapsed,
   formatMonthDay,
@@ -14,7 +14,12 @@ import {
   formatTime,
   formatWorldYear,
 } from "./clock.js";
-import { formatCivStats, formatInstitutions, formatNextTech } from "./civ.js";
+import {
+  formatCivStats,
+  formatInstitutions,
+  formatNextTech,
+  formatProduction,
+} from "./civ.js";
 import {
   believersOf,
   formatBelievers,
@@ -100,7 +105,7 @@ export function createHud(app, records) {
   clockPanel.addChild(clockBg, ...clockLines);
   app.stage.addChild(clockPanel);
 
-  // 上の真ん中: 文明（今の時代と段階と質・制度・発展度・人口・建物・繁栄度・次の発明まで・
+  // 上の真ん中: 文明（今の時代と段階と質・制度・生産力と発展度・人口・建物・繁栄度・次の発明まで・
   // 時代の進み具合）
   const civPanel = new PIXI.Container();
   const civBg = new PIXI.Graphics();
@@ -112,11 +117,13 @@ export function createHud(app, records) {
     fontSize: 13,
     fill: CONFIG.color.subText,
   });
+  const productionText = makeText({ fontSize: 14 });
   const statsText = makeText({ fontSize: 14 });
   const nextText = makeText({ fontSize: 14, fill: CONFIG.color.subText });
   const eraBar = new PIXI.Graphics();
   civPanel.addChild(civBg, civCaption, eraText, qualityBadge, qualityText);
-  civPanel.addChild(institutionsText, statsText, nextText, eraBar);
+  civPanel.addChild(institutionsText, productionText, statsText, nextText);
+  civPanel.addChild(eraBar);
   app.stage.addChild(civPanel);
   let qualityColor = null; // 今の時代の質の色
   let eraBarWidth = 0;
@@ -215,10 +222,11 @@ export function createHud(app, records) {
     qualityText.position.set(qualityBadge.x + 8, qualityBadge.y + 2);
     drawBadge(qualityBadge, badgeWidth, badgeHeight, qualityColor);
     institutionsText.position.set(padding, eraText.y + eraText.height);
-    statsText.position.set(
+    productionText.position.set(
       padding,
       institutionsText.y + institutionsText.height + 2,
     );
+    statsText.position.set(padding, productionText.y + productionText.height);
     nextText.position.set(padding, statsText.y + statsText.height);
     eraBar.position.set(padding, nextText.y + nextText.height + 6);
     // 文字が少し変わっただけで枠の幅が揺れないように、幅は40ずつ変える
@@ -226,6 +234,7 @@ export function createHud(app, records) {
       civMinWidth,
       qualityBadge.x + badgeWidth - padding,
       institutionsText.width,
+      productionText.width,
       statsText.width,
       nextText.width,
     );
@@ -331,7 +340,7 @@ export function createHud(app, records) {
     if (periods.length > 1) {
       const quality = CONFIG.qualities[current.quality];
       events.push({
-        at: realTimeAt(current.start, nowMs, records.rates, civ.research.eras),
+        at: realTimeOfYear(current.start, nowMs, records.rates),
         caption: "新しい時代",
         title: civ.era.name,
         note: `${civ.era.stage}・${quality.name}`,
@@ -411,7 +420,7 @@ export function createHud(app, records) {
       dayText.width !== dayWidth,
       setText(dateText, formatClockCaption(now)),
       setText(timeText, formatTime(now)),
-      setText(elapsedText, formatElapsed(nowMs)),
+      setText(elapsedText, formatElapsed(nowMs, records.firstOpened)),
       setText(multiplierText, formatMultiplier(rate)),
       setText(rateText, formatPace(rate)),
       setText(yearText, formatWorldYear(worldYear)),
@@ -419,16 +428,13 @@ export function createHud(app, records) {
       setText(eraText, civ.era.name),
       setText(qualityText, quality.name),
       setText(institutionsText, formatInstitutions(civ)),
+      setText(productionText, formatProduction(civ)),
       setText(statsText, formatCivStats(civ, ruined)),
       setText(nextText, formatNextTech(civ, rate)),
       setText(reputationText, formatReputation(faith.reputation)),
     ];
     // 宗教の行（まだ宗教がないときは、うすい色で書く。人々が神を恐れているあいだは赤紫）
-    const religionLine = formatReligion(
-      faith.religion,
-      faith.reputation,
-      civ.yearOf,
-    );
+    const religionLine = formatReligion(faith.religion, faith.reputation);
     if (setText(religionText, religionLine)) {
       const { text, subText } = CONFIG.color;
       let fill = faith.religion ? text : subText;

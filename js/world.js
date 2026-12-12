@@ -396,14 +396,14 @@ export function createWorld(app) {
   // 毎フレーム: 季節が1段階進んだか、大地の見た目か建物の数か、潤ったり実りが増えたりしている畑か、
   // 焼けたり壊れたりした建物か、神殿か、人々が神を恐れているかが変わったら描き直し、
   // 人の数が変わったら人を作り直す。
-  // そのあと、動くものを動かす。hours は今の時点（発展の時間）、season は季節のめぐりの
+  // そのあと、動くものを動かす。year は今の世界年、season は季節のめぐりの
   // 進み具合（clock.js の seasonPhase。0〜1。季節が速すぎて見えないときは null）、
   // acts は介入（interventions.js の allActs）、lost は焼けたり壊れたりした建物
   // （interventions.js の ruinsAt）、faith は神のようす（faith.js の faithAt）、
   // templeTimes は都市ごとの神殿が建った時点（faith.js の templeTimes）
   function update({
     nowMs,
-    hours,
+    year,
     season,
     civ,
     acts,
@@ -418,15 +418,15 @@ export function createWorld(app) {
       Math.floor(progress * WORLD.seasonSteps),
     );
     const { rain, flood } = CONFIG.interventions.types;
-    const wet = actsWithin(acts, "rain", hours, rain.boost.hours);
-    const { after } = flood.harvest;
-    const rich = actsWithin(acts, "flood", hours, flood.harvest.hours, after);
+    const wet = actsWithin(acts, "rain", year, rain.wet);
+    const { after, years } = flood.harvest;
+    const rich = actsWithin(acts, "flood", year, years, after);
     const fieldKey = [...wet, ...rich].map((a) => a.type + a.t).join(",");
     const ruinKey = [...lost.keys()].map((place) => place.seed).join(",");
     // 神殿が建っている都市: もう建っていて、今も人が住んでいる所
     const standing = sitesInLook(civ.look)
       .map((site, i) => i)
-      .filter((i) => templeTimes[i] !== null && templeTimes[i] <= hours);
+      .filter((i) => templeTimes[i] !== null && templeTimes[i] <= year);
     const feared = moodOf(faith.reputation) === "bad";
     const key = `${step} ${civ.look} ${civ.buildings} ${fieldKey} ${ruinKey} ${standing} ${feared}`;
     if (key !== drawnKey) {

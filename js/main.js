@@ -1,14 +1,13 @@
 // 神の視点で見守る人類史（入口: 全体を組み立てるだけ。細かい処理はほかのファイル）
 // ・画面に見せるものは、文字も含めてすべて PixiJS の部品で作り、舞台（stage）に置く
 // ・時刻は毎フレーム Date から取る（フレーム数を足し上げて時間を進めない）
-// ・世界年は「倍率の記録」と今の時刻から、文明（発展の時間・技術・時代）はそれと「介入の記録」から、
-//   神の力は「最初に開いた時刻と介入の記録」と今の時刻から、毎フレーム計算し直す。
+// ・世界年は「倍率の記録」と今の時刻から、文明（生産力・発展度・技術・時代）はそれと「介入の記録」と
+//   「乱数の種」から、神の力は「最初に開いた時刻と介入の記録」と今の時刻から、毎フレーム計算し直す。
 //   世界年 ＝ Σ（区間の現実の長さ × その区間の倍率）（clock.js）
 import { CONFIG } from "./config.js";
 import { addRate, openRecords, setLastSeen, setReligion } from "./store.js";
 import {
   getNow,
-  hoursOfYear,
   rateAt,
   seasonPhase,
   seasonShown,
@@ -19,7 +18,7 @@ import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
 import { faithAt } from "./faith.js";
 import { powerAt } from "./power.js";
 import { awayAt, historyAt } from "./history.js";
-import { techBook } from "./tech.js";
+import { seedTechs, techBook } from "./tech.js";
 import { createSky } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
@@ -29,6 +28,8 @@ import { createTimeline } from "./timeline.js";
 async function main() {
   // ページを開いたら、まず記録（倍率と介入）を読む（なければ作る）
   const records = openRecords(getNow().getTime());
+  // この世界の乱数の種で、技術の必要な発展度と、研究する順を決める
+  seedTechs(records.seed);
   // 前に見ていた現実の時刻（はじめて開いたときは、ない）。「留守の間に起きたこと」に使う
   const lastSeen = records.lastSeen;
   let awayChecked = false;
@@ -71,7 +72,7 @@ async function main() {
   }
 
   // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、倍率の記録から世界年を、
-  // それと介入の記録から文明（発展の時間・技術・時代）・神の評判・神殿を、
+  // それと介入の記録から文明（生産力・発展度・技術・時代）・神の評判・神殿を、
   // 今の時刻と記録から神の力を計算して、表示を更新する
   function update() {
     const now = getNow();
@@ -82,15 +83,13 @@ async function main() {
     // 記録した介入（時点を付けたもの）と、雨が続いて起きた洪水
     const acts = allActs(records.interventions, rates);
     const effects = civEffects(acts); // 介入と、それで建った神殿の、文明への影響
-    const { eras } = effects.research; // 時代の移り変わり
-    const hours = hoursOfYear(worldYear, eras); // 発展の時間
-    const civ = civilizationAt(hours, effects);
-    const faith = faithAt(hours, acts);
+    const civ = civilizationAt(worldYear, effects);
+    const faith = faithAt(worldYear, acts);
     // 宗教が生まれたら、その現実の時刻を記録する（年表に出すため）
     if (faith.religion && !records.religion) {
       setReligion(records, { t: faith.religion.t });
     }
-    const power = powerAt(nowMs, records, acts, eras); // 神の力（現実の時間でたまる）
+    const power = powerAt(nowMs, records, acts); // 神の力（現実の時間でたまる）
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
     sky.update(faith.reputation);
     // 季節: 世界年の暦の月日から決める、季節のめぐりの進み具合
@@ -98,7 +97,7 @@ async function main() {
     const season = seasonShown(rate) ? seasonPhase(worldYear) : null;
     world.update({
       nowMs,
-      hours,
+      year: worldYear,
       season,
       civ,
       acts,

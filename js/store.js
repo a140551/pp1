@@ -1,17 +1,19 @@
 // 保存: 記録を localStorage に読み書きする
 import { CONFIG } from "./config.js";
 
-// 記録の形: { version, firstOpened, rates: [{ t, rate }, …], interventions: [{ type, u, v, t }, …] }
-// ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）
+// 記録の形: { version, firstOpened, seed, rates: [{ t, rate }, …], interventions: [{ type, u, v, t }, …] }
+// ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）。ゲームの開始（世界年 0年）
+// ・seed: 乱数の種（最初に開いたときに決める整数）。技術の必要な発展度のぶれと、
+//   研究する順番を決める（tech.js）
 // ・rates: 「現実の時刻 t から、倍率 rate（世界年が現実の何倍で進むか）で進んだ」という記録。
-//   時刻の順に並ぶ
+//   時刻の順に並ぶ。最初の1件は、ゲームの開始から倍率1倍
 // ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t。起きた順に並ぶ
 // ・religion: 宗教の誕生 { t }（生まれた介入の現実の時刻。生まれるまでは、ない）
 // ・lastSeen: 最後に見ていた現実の時刻（ミリ秒。「留守の間に起きたこと」に使う）
 // 時間で決まるもの（世界年・発展度など）は記録せず、現実の時刻と倍率の記録から毎回求める
 
 // 今の記録の形の番号
-const VERSION = 3;
+const VERSION = 4;
 
 // 記録を保存するキー（前の形の記録は別のキーにあり、読まない。消さずにそのまま残る）
 const STORAGE_KEY = CONFIG.storageKey;
@@ -34,23 +36,32 @@ function saveRecords(records) {
   }
 }
 
-// ページを開いたとき: 記録を読む。記録がなければ「ゲームの開始から今まで
-// 倍率1倍（現実と同じ）で進んでいた」という記録を1件作って保存する
+// 乱数の種を1つ決める（0〜2^32 − 1 の整数）
+function newSeed() {
+  return Math.floor(Math.random() * 2 ** 32);
+}
+
+// ページを開いたとき: 記録を読む。記録がなければ、今の時刻 nowMs をゲームの開始とし、
+// 「ゲームの開始から倍率1倍（現実と同じ）で進む」という記録を1件と、乱数の種を作って保存する
 export function openRecords(nowMs) {
   const saved = loadRecords();
   if (
     saved &&
     saved.version === VERSION &&
     Array.isArray(saved.rates) &&
-    saved.rates.length > 0
+    saved.rates.length > 0 &&
+    Number.isInteger(saved.seed)
   ) {
     if (!Array.isArray(saved.interventions)) saved.interventions = [];
+    if (!Number.isFinite(saved.firstOpened))
+      saved.firstOpened = saved.rates[0].t;
     return saved;
   }
   const records = {
     version: VERSION,
     firstOpened: nowMs,
-    rates: [{ t: CONFIG.worldStart, rate: 1 }],
+    seed: newSeed(),
+    rates: [{ t: nowMs, rate: 1 }],
     interventions: [],
   };
   saveRecords(records);

@@ -1,10 +1,9 @@
-// 時間: 今の時刻・経過時間・倍率・世界年と暦（月・日・時・分・秒）・季節・発展の時間と、時間の書き方。
-// ・経過時間: ゲームの開始（config の worldStart）から今までの、現実の時間
+// 時間: 今の時刻・経過時間・倍率・世界年と暦（月・日・時・分・秒）・季節と、時間の書き方。
+// ・経過時間: ゲームの開始（このブラウザで最初に開いた時刻。倍率の記録の最初の時刻）から
+//   今までの、現実の時間
 // ・倍率: スライダーで決める、世界年が現実の何倍で進むか（1倍 ＝ 現実と同じ。どの時代でも同じ範囲）
-// ・世界年: Σ（区間の現実の長さ × その区間の倍率）÷ 1年。区間は、倍率を変えた時刻で区切る
-// ・発展の時間（単位は時間）: 世界年を、時代ごとに時代の年数（config の eras[].years。
-//   発展の時間の1時間に進む世界年）で割って足したもの。発展度の伸び・介入の影響の長さ・
-//   評判と関心の薄れ方は、これで数える。時代が変わる時点もこれで決まる（tech.js）
+// ・世界年: Σ（区間の現実の長さ × その区間の倍率）÷ 1年。区間は、倍率を変えた時刻で区切る。
+//   発展度の増え方・介入の影響の長さ・評判と関心の薄れ方も、世界年で数える
 import { CONFIG } from "./config.js";
 
 export const MS_PER_HOUR = 60 * 60 * 1000;
@@ -23,9 +22,9 @@ export function getNow() {
   return new Date();
 }
 
-// 経過時間（現実のミリ秒）: ゲームの開始から、現実の時刻 nowMs まで
-export function elapsedMs(nowMs) {
-  return Math.max(0, nowMs - CONFIG.worldStart);
+// 経過時間（現実のミリ秒）: ゲームの開始 startMs から、現実の時刻 nowMs まで
+export function elapsedMs(nowMs, startMs) {
+  return Math.max(0, nowMs - startMs);
 }
 
 // ----- 倍率と世界年 -----
@@ -69,54 +68,6 @@ export function realTimeOfYear(worldYear, nowMs, rates) {
     total += (next - start) * rate;
   }
   return nowMs;
-}
-
-// ----- 発展の時間 -----
-// eras は時代の移り変わり [{ era, start }]（tech.js の researchAt。start は発展の時間）
-
-// 時代の年数 eraYears の時代に、発展の時間 hours だけいたときに進む世界年
-export function yearsIn(hours, eraYears) {
-  return hours * eraYears;
-}
-
-// 発展の時間 hours の時点の世界年
-export function worldYearOf(hours, eras) {
-  let years = 0;
-  eras.forEach((period, i) => {
-    if (hours <= period.start) return;
-    const end = i + 1 < eras.length ? eras[i + 1].start : Infinity;
-    const eraYears = CONFIG.eras[period.era].years;
-    years += yearsIn(Math.min(hours, end) - period.start, eraYears);
-  });
-  return years;
-}
-
-// 世界年 worldYear の時点の発展の時間（worldYearOf の逆）。
-// 時代ごとに、その時代に進んだ世界年を時代の年数で割って足す
-export function hoursOfYear(worldYear, eras) {
-  let years = 0; // 前の時代までに進んだ世界年
-  for (let i = 0; i < eras.length; i++) {
-    const period = eras[i];
-    const eraYears = CONFIG.eras[period.era].years;
-    const end = i + 1 < eras.length ? eras[i + 1].start : Infinity;
-    const span = yearsIn(end - period.start, eraYears); // この時代の世界年
-    if (worldYear <= years + span) {
-      return period.start + (worldYear - years) / eraYears;
-    }
-    years += span;
-  }
-  return 0;
-}
-
-// 現実の時刻 t の発展の時間（倍率の記録 rates で世界年にし、時代の移り変わり eras で直す）
-export function hoursAt(t, rates, eras) {
-  return hoursOfYear(worldYearAt(t, rates), eras);
-}
-
-// 発展の時間が hours になった現実の時刻（hoursAt の逆。まだ来ていないなら、
-// 今の倍率のまま進んだときの時刻）
-export function realTimeAt(hours, nowMs, rates, eras) {
-  return realTimeOfYear(worldYearOf(hours, eras), nowMs, rates);
 }
 
 // ----- 世界年の暦と季節 -----
@@ -207,9 +158,9 @@ export function formatClockCaption(date) {
   return `現実の時刻　${formatDate(date)}`;
 }
 
-// 経過時間（ゲームの開始から nowMs まで）。例: 経過時間　1日 15:32:10（1日に満たなければ 15:32:10）
-export function formatElapsed(nowMs) {
-  const s = Math.floor(elapsedMs(nowMs) / 1000);
+// 経過時間（ゲームの開始 startMs から nowMs まで）。例: 経過時間　1日 15:32:10（1日に満たなければ 15:32:10）
+export function formatElapsed(nowMs, startMs) {
+  const s = Math.floor(elapsedMs(nowMs, startMs) / 1000);
   const days = Math.floor(s / 86400);
   const clock = `${pad2(Math.floor(s / 3600) % 24)}:${pad2(Math.floor(s / 60) % 60)}:${pad2(s % 60)}`;
   return `経過時間　${days > 0 ? `${days}日 ` : ""}${clock}`;

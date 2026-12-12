@@ -1,14 +1,14 @@
 // 設定: 時代・色・大きさなど、遊びながら調整する数値をまとめる
 
 export const CONFIG = {
-  // ゲームの開始（経過時間 0・世界年 0年1月1日0時）: 2026年12月11日 0:00（日本時間）
-  worldStart: Date.parse("2026-12-11T00:00:00+09:00"),
-  // 記録を保存する localStorage のキー（倍率の記録の形にしたので、前の形の記録とは別のキー）
-  storageKey: "god-history-v3",
+  // ゲームの開始（経過時間 0・世界年 0年1月1日0時）は、このブラウザで最初に開いた時刻（store.js）。
+  // 記録を保存する localStorage のキー（生産力と発展度で時代を決める形にしたので、前の形の記録とは別のキー）
+  storageKey: "god-history-v4",
 
   // 時代（spec 3）。その時代の核の技術（techs の core）を発明すると、次の時代に入る。
   // 時代は後退しない。
-  // years は時代の年数（発展の時間の1時間に進む世界年。時代の長さを世界年で決める）、
+  // length は時代の長さの目安（世界年。介入がなく、技術の必要な発展度が一覧の値どおりのとき。
+  // 人口が目安に近づく速さに使う）、
   // look は大地の見た目
   // （0 焚き火と小屋・1 村と畑・2 都市・3 工業・4 現代）、
   // population はこの時代のあいだに人口が近づいていく目安、
@@ -18,7 +18,7 @@ export const CONFIG = {
     {
       name: "先史時代",
       stage: "第一段階",
-      years: 200,
+      length: 9600,
       look: 0,
       population: 150,
       buildings: [2, 8],
@@ -40,7 +40,7 @@ export const CONFIG = {
     {
       name: "古代",
       stage: "第二段階",
-      years: 100,
+      length: 4800,
       look: 1,
       population: 1500,
       buildings: [6, 36],
@@ -70,7 +70,7 @@ export const CONFIG = {
     {
       name: "中世",
       stage: "第三段階前期",
-      years: 20,
+      length: 960,
       look: 2,
       population: 8000,
       buildings: [30, 60],
@@ -100,7 +100,7 @@ export const CONFIG = {
     {
       name: "近世",
       stage: "第三段階",
-      years: 7,
+      length: 336,
       look: 2,
       population: 30000,
       buildings: [48, 84],
@@ -126,7 +126,7 @@ export const CONFIG = {
     {
       name: "近代",
       stage: "第四段階",
-      years: 3,
+      length: 144,
       look: 3,
       population: 150000,
       buildings: [24, 64],
@@ -148,7 +148,7 @@ export const CONFIG = {
     {
       name: "現代",
       stage: "第四段階（情報）",
-      years: 1.5,
+      length: 72,
       look: 4,
       population: 600000,
       buildings: [30, 60],
@@ -172,15 +172,14 @@ export const CONFIG = {
       ],
     },
     {
-      // 最後の時代は、都市が育ち続ける（1時間ごとに人口と建物が増える）。
-      // 時代の年数は仮（グラフィックの改善で、太陽系〜宇宙の広がりに合わせて決める）
+      // 最後の時代は、都市が育ち続ける（1年ごとに人口と建物が増える）
       name: "未来",
       stage: "第五段階",
-      years: 2,
+      length: 96,
       look: 4,
-      populationPerHour: 20000,
+      populationPerYear: 10000,
       buildings: [60],
-      buildingsPerHour: 0.3,
+      buildingsPerYear: 0.15,
       institutions: [
         {
           name: "共有財産",
@@ -194,8 +193,9 @@ export const CONFIG = {
     },
   ],
   firstPopulation: 30, // 人類誕生のときの人口
-  // 時間で書く長さは、発展の時間（世界年では、時代の年数を掛けた長さ。現実の長さは倍率で決まる）
-  eraGrowthHours: 12, // 人口が目安に近づく速さ（この時間で、目安までの約6割が埋まる）
+  // 年で書く長さは、すべて世界年（現実の長さは倍率で決まる）
+  // 人口が目安に近づく速さ（時代の長さの目安のこの割合の年数で、目安までの約6割が埋まる）
+  eraGrowth: 0.25,
   // 繁栄度（その時代のあいだの恵み・ひらめき・神殿の建設で上がり、災いで下がる）。
   // 時代が変わるとき、golden 以上なら次の時代は黄金時代、dark 以下なら暗黒時代。
   // その時代の人口の伸びやすさは 1 ＋ perScore × 繁栄度（min〜max に収める）
@@ -203,13 +203,17 @@ export const CONFIG = {
   // 1つの季節が現実のこのミリ秒より短く過ぎるときは、季節の色を止める（めぐりが速すぎて見えない）
   seasonMinMs: 10000,
 
-  // 技術（spec 3）。時代ごとに6つ。cost は必要な発展度、needs は前提の技術、
+  // 技術（spec 3）。時代ごとに7つ。cost は必要な発展度（一覧の値。世界ごとに乱数の種でぶれる）、
+  // gain は発明したときの生産力の上がり幅、needs は前提の技術、
+  // slot はその時代の何番目に研究するか（決まっている技術だけ）、
   // tags は人々の関心の向き（food 食べ物・water 水・build 建築・craft 火と道具・mind 知恵）、
-  // core はその時代の核の技術（発明すると次の時代へ。ほかの5つをすべて発明したあとに研究する）、
+  // core はその時代の核の技術（発明すると次の時代へ。ほかの6つをすべて発明したあとに研究する）、
   // look は発明すると変わる大地の見た目
   techs: {
-    minRate: 0.2, // 災いで鈍っても、発展度は1時間でこれより遅くは伸びない
-    interestHalfLife: 48, // 介入から生まれた関心が半分になる時間
+    firstProductivity: 1, // 人類誕生のときの生産力（1世界年に増える発展度）
+    // 必要な発展度のぶれ: 世界ごとに、一覧の値の 1/spread〜spread 倍にする
+    spread: 1.25,
+    interestHalfLife: 50, // 介入から生まれた関心が半分になる年数
     // 介入ごとの、関心の向きと強さ
     interest: {
       rain: { water: 1, food: 1 },
@@ -219,13 +223,15 @@ export const CONFIG = {
     },
     color: 0x8fd6c2, // 年表と技術の一覧の印の色
     list: [
-      // 先史時代
+      // 先史時代（生産力 1 → 15）
       {
         id: "fire",
-        name: "火の利用",
+        name: "火",
         era: 0,
-        cost: 6,
+        cost: 3700,
+        gain: 1,
         needs: [],
+        slot: 1,
         tags: ["craft"],
         note: "火で暖をとり、獣を遠ざけ、肉を焼く",
       },
@@ -233,223 +239,288 @@ export const CONFIG = {
         id: "stone",
         name: "石器",
         era: 0,
-        cost: 6,
+        cost: 3700,
+        gain: 2,
         needs: [],
         tags: ["craft", "build"],
         note: "石を打ち欠いて、鋭い刃を作る",
       },
       {
-        id: "words",
-        name: "言葉と物語",
+        id: "pottery",
+        name: "陶磁器",
         era: 0,
-        cost: 8,
-        needs: ["fire"],
-        tags: ["mind"],
-        note: "火を囲み、言葉で経験を語り伝える",
+        cost: 4000,
+        gain: 1,
+        needs: [],
+        tags: ["food", "water"],
+        note: "土を焼いた器に、水や食べ物をたくわえる",
+      },
+      {
+        id: "livestock",
+        name: "家畜",
+        era: 0,
+        cost: 4000,
+        gain: 2,
+        needs: [],
+        tags: ["food"],
+        note: "獣を飼いならし、乳や肉や毛を得る",
       },
       {
         id: "bow",
-        name: "弓矢",
+        name: "弓",
         era: 0,
-        cost: 8,
+        cost: 4400,
+        gain: 1,
         needs: ["stone"],
-        tags: ["food"],
+        tags: ["food", "craft"],
         note: "離れた所から獲物をしとめる",
       },
       {
-        id: "pottery",
-        name: "土器",
+        id: "clothing",
+        name: "被服",
         era: 0,
-        cost: 8,
-        needs: ["fire"],
-        tags: ["food", "water"],
-        note: "土を焼いた器に、水や食べ物をたくわえる",
+        cost: 3700,
+        gain: 1,
+        needs: [],
+        slot: 2,
+        tags: ["craft"],
+        note: "獣の皮や草の繊維で衣を作り、寒さをしのぐ",
       },
       {
         id: "agriculture",
         name: "農耕",
         era: 0,
-        cost: 12,
+        cost: 7300,
+        gain: 6,
         needs: [],
-        tags: ["food"],
+        tags: ["food", "water"],
         core: true,
         note: "種をまいて育て、一つの土地に住みつく",
       },
-      // 古代
-      {
-        id: "herding",
-        name: "牧畜",
-        era: 1,
-        cost: 6,
-        needs: [],
-        tags: ["food"],
-        note: "家畜を飼い、乳や毛や力を得る",
-      },
-      {
-        id: "irrigation",
-        name: "灌漑",
-        era: 1,
-        cost: 8,
-        needs: [],
-        tags: ["water", "food"],
-        note: "川から水路を引き、畑をうるおす",
-      },
-      {
-        id: "bronze",
-        name: "青銅器",
-        era: 1,
-        cost: 8,
-        needs: [],
-        tags: ["craft"],
-        note: "銅と錫をとかし、道具と武器を作る",
-      },
+      // 古代（生産力 15 → 100）
       {
         id: "writing",
         name: "文字",
         era: 1,
-        cost: 8,
+        cost: 19000,
+        gain: 7,
         needs: [],
         tags: ["mind"],
         look: 2,
         note: "記録と命令を文字で残す。村が城壁の都市になる",
       },
       {
-        id: "law",
-        name: "法典",
+        id: "plow",
+        name: "犂鋤",
         era: 1,
-        cost: 8,
-        needs: ["writing"],
-        tags: ["mind", "build"],
-        note: "国の決まりを石に刻み、人々を治める",
+        cost: 19000,
+        gain: 10,
+        needs: [],
+        tags: ["food"],
+        note: "犂と鋤で土を深く耕し、畑を広げる",
       },
       {
-        id: "ironPlow",
-        name: "鉄の犂",
+        id: "wheel",
+        name: "車輪",
         era: 1,
-        cost: 10,
+        cost: 19000,
+        gain: 7,
         needs: [],
-        tags: ["food", "craft"],
-        core: true,
-        note: "鉄の犂で深く耕し、少ない人手で広い畑を作る",
+        tags: ["craft", "build"],
+        note: "車輪で、重い荷を遠くへ運ぶ",
       },
-      // 中世
+      {
+        id: "bronze",
+        name: "青銅器",
+        era: 1,
+        cost: 21000,
+        gain: 10,
+        needs: [],
+        tags: ["craft"],
+        note: "銅と錫をとかし、道具と武器を作る",
+      },
+      {
+        id: "currency",
+        name: "通貨",
+        era: 1,
+        cost: 21000,
+        gain: 7,
+        needs: ["writing"],
+        tags: ["mind", "build"],
+        note: "お金で、ものを売り買いする",
+      },
+      {
+        id: "irrigation",
+        name: "灌漑",
+        era: 1,
+        cost: 24000,
+        gain: 5,
+        needs: [],
+        tags: ["water", "food"],
+        note: "川から水路を引き、畑をうるおす",
+      },
+      {
+        id: "iron",
+        name: "鉄器",
+        era: 1,
+        cost: 37000,
+        gain: 39,
+        needs: [],
+        tags: ["craft", "food"],
+        core: true,
+        note: "鉄をきたえ、強い道具と武器を広く使う",
+      },
+      // 中世（生産力 100 → 800）
+      {
+        id: "castle",
+        name: "城塞",
+        era: 2,
+        cost: 34000,
+        gain: 55,
+        needs: ["guild"],
+        tags: ["build"],
+        note: "領主が石の城を築き、土地と人を守り治める",
+      },
+      {
+        id: "market",
+        name: "定期市",
+        era: 2,
+        cost: 36000,
+        gain: 75,
+        needs: ["threeField", "mill"],
+        tags: ["food", "build"],
+        note: "決まった日に市が立ち、遠くの品が集まる",
+      },
       {
         id: "threeField",
         name: "三圃制",
         era: 2,
-        cost: 8,
+        cost: 26000,
+        gain: 70,
         needs: [],
         tags: ["food"],
         note: "畑を3つに分けて回し、土地を休ませる",
       },
       {
-        id: "castle",
-        name: "石造りの城",
+        id: "guild",
+        name: "徒弟制度",
         era: 2,
-        cost: 8,
+        cost: 26000,
+        gain: 50,
         needs: [],
-        tags: ["build"],
-        note: "領主が石の城を築き、土地と人を守り治める",
+        tags: ["mind", "craft"],
+        note: "親方のもとで弟子が技を学び、職人が組合を作る",
       },
       {
         id: "mill",
         name: "水車と風車",
         era: 2,
-        cost: 8,
+        cost: 26000,
+        gain: 60,
         needs: [],
         tags: ["water", "craft"],
         note: "水と風の力で、粉をひき、布を打つ",
       },
       {
-        id: "scripture",
-        name: "写本と大学",
+        id: "machine",
+        name: "機械",
         era: 2,
-        cost: 8,
+        cost: 34000,
+        gain: 70,
         needs: [],
-        tags: ["mind"],
-        note: "修道院が本を写し、大学で学ぶ",
-      },
-      {
-        id: "compass",
-        name: "羅針盤",
-        era: 2,
-        cost: 6,
-        needs: [],
-        tags: ["water"],
-        note: "海の上でも、向きを知る",
+        tags: ["craft"],
+        note: "歯車とてこを組み合わせ、力を伝える仕掛けを作る",
       },
       {
         id: "manufacture",
-        name: "マニュファクチュア",
+        name: "工場制手工業",
         era: 2,
-        cost: 10,
+        cost: 52000,
+        gain: 320,
         needs: [],
         tags: ["craft", "build"],
         core: true,
         note: "職人を工房に集め、手作業を分けて多く作る",
       },
-      // 近世
+      // 近世（生産力 800 → 3,000）
       {
         id: "printing",
         name: "活版印刷",
         era: 3,
-        cost: 8,
+        cost: 53000,
+        gain: 200,
         needs: [],
         tags: ["mind"],
         note: "本が安くなり、知識が広がる",
       },
       {
-        id: "navigation",
-        name: "遠洋航海",
+        id: "clock",
+        name: "機械式時計",
         era: 3,
-        cost: 8,
+        cost: 53000,
+        gain: 180,
         needs: [],
-        tags: ["water"],
-        note: "大洋を渡り、遠い土地と交易する",
+        tags: ["mind", "craft"],
+        note: "歯車で時を刻み、人々が同じ時刻で働く",
+      },
+      {
+        id: "fourField",
+        name: "四圃輪栽式農法",
+        era: 3,
+        cost: 58000,
+        gain: 220,
+        needs: [],
+        tags: ["food"],
+        note: "麦とかぶと牧草を4年で回し、休みなく畑を使う",
       },
       {
         id: "cotton",
-        name: "綿織物",
+        name: "綿織物工業",
         era: 3,
-        cost: 6,
+        cost: 58000,
+        gain: 190,
         needs: [],
         tags: ["craft"],
-        note: "糸をつむぎ、布を織る家内工業が広がる",
+        note: "綿の糸をつむぎ、布を多く織る",
+      },
+      {
+        id: "sailing",
+        name: "全装帆船",
+        era: 3,
+        cost: 58000,
+        gain: 190,
+        needs: [],
+        tags: ["water"],
+        note: "たくさんの帆を張った船で、大洋を渡る",
       },
       {
         id: "science",
         name: "科学革命",
         era: 3,
-        cost: 8,
+        cost: 63000,
+        gain: 220,
         needs: ["printing"],
         tags: ["mind"],
         note: "実験と観測で、自然の決まりを確かめる",
       },
       {
-        id: "company",
-        name: "株式会社",
-        era: 3,
-        cost: 8,
-        needs: ["navigation"],
-        tags: ["build"],
-        note: "多くの人から元手を集め、大きな事業を行う",
-      },
-      {
         id: "steam",
         name: "蒸気機関",
         era: 3,
-        cost: 10,
+        cost: 110000,
+        gain: 1000,
         needs: [],
         tags: ["craft"],
         core: true,
         note: "石炭を燃やした力で、機械を動かす",
       },
-      // 近代
+      // 近代（生産力 3,000 → 10,000）
       {
         id: "railway",
         name: "鉄道",
         era: 4,
-        cost: 8,
+        cost: 85000,
+        gain: 650,
         needs: [],
         tags: ["build", "craft"],
         note: "蒸気機関車が、人と物を遠くへ運ぶ",
@@ -458,7 +529,8 @@ export const CONFIG = {
         id: "steel",
         name: "製鋼",
         era: 4,
-        cost: 8,
+        cost: 78000,
+        gain: 600,
         needs: [],
         tags: ["craft", "build"],
         note: "鋼を大量に作り、橋や高い建物を建てる",
@@ -467,150 +539,198 @@ export const CONFIG = {
         id: "telegraph",
         name: "電信",
         era: 4,
-        cost: 6,
-        needs: [],
+        cost: 78000,
+        gain: 600,
+        needs: ["electricity"],
         tags: ["mind"],
         note: "電線で、遠くへ一瞬で知らせを送る",
       },
       {
         id: "electricity",
-        name: "電気",
+        name: "電化",
         era: 4,
-        cost: 8,
+        cost: 85000,
+        gain: 700,
         needs: [],
         tags: ["craft", "mind"],
         note: "発電所から、町じゅうに電気を送る",
       },
       {
-        id: "oil",
-        name: "石油と自動車",
+        id: "airplane",
+        name: "航空機",
         era: 4,
-        cost: 8,
-        needs: ["electricity"],
-        tags: ["craft"],
+        cost: 100000,
+        gain: 600,
+        needs: [],
+        tags: ["craft", "mind"],
+        note: "翼で空を飛び、海や山を越える",
+      },
+      {
+        id: "car",
+        name: "自動車",
+        era: 4,
+        cost: 100000,
+        gain: 650,
+        needs: [],
+        tags: ["craft", "build"],
         note: "石油を燃やして、車を走らせる",
       },
       {
         id: "computer",
-        name: "コンピュータ",
+        name: "電子計算機",
         era: 4,
-        cost: 10,
+        cost: 160000,
+        gain: 3200,
         needs: [],
         tags: ["mind"],
         core: true,
         note: "計算する機械が、情報を処理する",
       },
-      // 現代
+      // 現代（生産力 10,000 → 30,000）
       {
-        id: "internet",
-        name: "インターネット",
+        id: "fission",
+        name: "核分裂",
         era: 5,
-        cost: 8,
+        cost: 130000,
+        gain: 1700,
         needs: [],
-        tags: ["mind"],
-        note: "世界中の計算機がつながる",
+        tags: ["craft"],
+        note: "原子核を割り、大きな力を取り出す",
+      },
+      {
+        id: "cnc",
+        name: "CNC",
+        era: 5,
+        cost: 130000,
+        gain: 1800,
+        needs: [],
+        tags: ["craft", "build"],
+        note: "計算機が工作機械を動かし、精密な部品を作る",
       },
       {
         id: "satellite",
         name: "人工衛星",
         era: 5,
-        cost: 8,
-        needs: [],
+        cost: 150000,
+        gain: 1900,
+        needs: ["cnc"],
         tags: ["mind", "build"],
         note: "宇宙から地球を見下ろし、電波を中継する",
+      },
+      {
+        id: "internet",
+        name: "インターネット",
+        era: 5,
+        cost: 160000,
+        gain: 1900,
+        needs: [],
+        tags: ["mind"],
+        note: "世界中の計算機がつながる",
       },
       {
         id: "genetics",
         name: "遺伝子工学",
         era: 5,
-        cost: 8,
+        cost: 140000,
+        gain: 1800,
         needs: [],
         tags: ["food"],
         note: "遺伝子を読み、病を治し、作物を変える",
       },
       {
-        id: "renewable",
-        name: "再生可能エネルギー",
+        id: "robotics",
+        name: "ロボット工学",
         era: 5,
-        cost: 8,
+        cost: 140000,
+        gain: 1700,
         needs: [],
-        tags: ["water", "craft"],
-        note: "太陽と風と水から、電気を作る",
+        tags: ["craft", "build"],
+        note: "機械の体が、人に代わって働く",
       },
       {
-        id: "ai",
-        name: "人工知能",
+        id: "agi",
+        name: "汎用人工知能",
         era: 5,
-        cost: 6,
-        needs: ["internet"],
+        cost: 250000,
+        gain: 9200,
+        needs: [],
         tags: ["mind"],
-        note: "機械が学び、考える",
-      },
-      {
-        id: "automation",
-        name: "完全自動化",
-        era: 5,
-        cost: 10,
-        needs: [],
-        tags: ["craft", "mind"],
         core: true,
-        note: "機械がほとんどの仕事をし、生産手段が皆のものになる",
+        note: "人と同じように、どんな問題も考えて解く機械",
       },
-      // 未来
+      // 未来（生産力 30,000 → 100,000）
       {
         id: "fusion",
         name: "核融合",
         era: 6,
-        cost: 8,
+        cost: 490000,
+        gain: 6500,
         needs: [],
+        slot: 1,
         tags: ["craft"],
         note: "太陽と同じしくみで、尽きない力を得る",
-      },
-      {
-        id: "elevator",
-        name: "宇宙エレベーター",
-        era: 6,
-        cost: 8,
-        needs: [],
-        tags: ["build"],
-        note: "地上から宇宙へ、昇降機で人と物を運ぶ",
-      },
-      {
-        id: "mars",
-        name: "火星の都市",
-        era: 6,
-        cost: 8,
-        needs: ["elevator"],
-        tags: ["build", "food"],
-        note: "太陽系のほかの惑星に、人が住む",
       },
       {
         id: "interstellar",
         name: "恒星間航行",
         era: 6,
-        cost: 10,
-        needs: ["fusion"],
+        cost: 690000,
+        gain: 7000,
+        needs: ["dyson", "terraforming"],
         tags: ["mind"],
         note: "光に近い速さで、ほかの星へ向かう",
       },
       {
-        id: "galaxy",
-        name: "銀河への広がり",
+        id: "antimatter",
+        name: "反物質",
         era: 6,
-        cost: 6,
-        needs: ["interstellar"],
-        tags: ["build"],
-        note: "銀河じゅうの星々に、人が住む",
+        cost: 540000,
+        gain: 6000,
+        needs: [],
+        tags: ["craft"],
+        note: "物質と反物質を出会わせ、すべてを力に変える",
       },
       {
-        id: "universe",
-        name: "宇宙全体への広がり",
+        id: "dyson",
+        name: "ダイソン球",
         era: 6,
-        cost: 8,
+        cost: 590000,
+        gain: 6500,
+        needs: [],
+        tags: ["build"],
+        note: "太陽をとりかこみ、その光をすべて受けとる",
+      },
+      {
+        id: "terraforming",
+        name: "テラフォーミング",
+        era: 6,
+        cost: 540000,
+        gain: 5500,
+        needs: [],
+        tags: ["water", "food"],
+        note: "ほかの惑星を、人が住める星に作りかえる",
+      },
+      {
+        id: "multiverse",
+        name: "多元宇宙文明",
+        era: 6,
+        cost: 740000,
+        gain: 6500,
+        needs: ["interstellar"],
+        slot: 6,
+        tags: ["mind", "build"],
+        note: "ほかの宇宙へ渡り、いくつもの宇宙に広がる",
+      },
+      {
+        id: "creator",
+        name: "創造主へ",
+        era: 6,
+        cost: 990000,
+        gain: 32000,
         needs: [],
         tags: ["mind", "build"],
         core: true,
-        note: "人類が、宇宙全体で暮らすようになる",
+        note: "人類が、新しい宇宙を生み出す者になる",
       },
     ],
   },
@@ -624,12 +744,13 @@ export const CONFIG = {
   // 時代が変わったときに、画面の真ん中に出す知らせの長さ（現実のミリ秒）
   eraBannerMs: 6000,
 
-  // 神の介入（spec の表）。並べた順にボタンを置く。hours・after はすべて、発展の時間の時間。
-  // development は発展度の上乗せ（減らす介入はない）、slow は発展度の伸びが鈍るあいだ
-  // （hours のあいだ、伸びが factor 倍）、score は繁栄度、reputation は神の評判の増減。
+  // 神の介入（spec の表）。並べた順にボタンを置く。years・after はすべて世界年。
+  // development は発展度の増減（介入したときに研究している技術の、必要な発展度に対する割合。
+  // 減っても、その技術の研究を始めた時点より下には戻らない）、
+  // population は人口がすぐに変わる割合、score は繁栄度、reputation は神の評判の増減。
   // color はボタンと目印の色（恵みは青と金、災いは赤）。target は起こせる場所（land: 大地のどこでも、
   // town: 人が住む所。押した所にいちばん近い所で起きる。river: 川の近く）。
-  // ruin は建物が焼けたり壊れたりする介入（hours かけて1棟ずつ建て直す）。look は演出の色
+  // ruin は建物が焼けたり壊れたりする介入（years かけて1棟ずつ建て直す）。look は演出の色
   interventions: {
     shownMs: 6000, // すぐ起きる演出を見せる長さ（現実のミリ秒）
     townArea: 1.3, // 人が住む所で起きる介入の範囲（都市の広がりを 1 とする。この中を押すと選べる）
@@ -639,14 +760,15 @@ export const CONFIG = {
         name: "雨",
         color: 0x7cc0f2,
         target: "land",
-        development: 1,
+        development: 0.1,
+        population: 0.03,
         score: 1,
         reputation: 10,
         done: "雨が降り、畑が潤った", // 起こしたときの知らせ
         area: { u: 0.12, v: 0.08 }, // 雨の降る広さ（半径）
-        boost: { hours: 5, factor: 1.5 }, // 5時間のあいだ、人口が1.5倍の速さで育つ
-        // 洪水のあとから数えて、20時間以内に3回目を降らせると、川があふれて洪水になる
-        flood: { count: 3, hours: 20, done: "雨が降り続き、川があふれた" },
+        wet: 1, // 畑が潤って見える年数
+        // 洪水のあとから数えて、10年以内に3回目を降らせると、川があふれて洪水になる
+        flood: { count: 3, years: 10, done: "雨が降り続き、川があふれた" },
         look: { ground: 0x1d3350, streak: 0x9fbde0, cloud: 0x8794a6 },
       },
       // 恵み
@@ -654,7 +776,7 @@ export const CONFIG = {
         name: "ひらめき",
         color: 0xf2c85b,
         target: "town",
-        development: 5,
+        development: 0.5,
         score: 2,
         reputation: 10,
         done: "人々にひらめきが訪れ、次の発明が早まった",
@@ -665,12 +787,12 @@ export const CONFIG = {
         name: "火事",
         color: 0xf08377,
         target: "town",
-        slow: { hours: 3, factor: 0.5 },
+        development: -0.2,
         score: -2,
         reputation: -15,
         done: "火事が起き、建物が焼けた",
-        // 町の建物の share の割合（most 棟まで）が焼け、3時間かけて1棟ずつ建て直す
-        ruin: { share: 0.35, most: 12, hours: 3 },
+        // 町の建物の share の割合（most 棟まで）が焼け、5年かけて1棟ずつ建て直す
+        ruin: { share: 0.35, most: 12, years: 5 },
         look: { glow: 0xff7a3d, smoke: 0x3d3836 },
       },
       // 災い
@@ -678,24 +800,25 @@ export const CONFIG = {
         name: "洪水",
         color: 0xf08377,
         target: "river",
-        slow: { hours: 5, factor: 0.5 },
+        development: -0.3,
+        population: -0.15,
         score: -2,
         reputation: -15,
         done: "川があふれ、川沿いの建物が壊れた",
         // 水があふれる広さ: 川岸から外へ、いちばん広い所の幅（u）と、川に沿った長さの半分（v）。
         // 川岸からこの幅の中を押すと選べる
         area: { u: 0.14, v: 0.12 },
-        loss: 0.15, // 人口がすぐに減る割合
-        ruin: { hours: 5 }, // 水の来た所の建物が壊れ、5時間かけて1棟ずつ建て直す
-        // 5時間後から10時間のあいだ、水の来た所の畑の実りが増え、そのあいだに発展度が少しずつ2上がる
-        harvest: { after: 5, hours: 10, development: 2 },
+        ruin: { years: 10 }, // 水の来た所の建物が壊れ、10年かけて1棟ずつ建て直す
+        // 1年後から5年のあいだ、水の来た所の畑の実りが増え、そのあいだに発展度が少しずつ上がる
+        // （洪水のときに研究していた技術の、必要な発展度の20%）
+        harvest: { after: 1, years: 5, development: 0.2 },
         look: { water: 0x6f9cc8, foam: 0xe4eef7 },
       },
     },
   },
   // 神の評判と信仰（spec 5）。評判は −limit〜+limit に収める
   faith: {
-    halfLife: 50, // 評判が半分になるまでの時間（人々は少しずつ忘れる）
+    halfLife: 50, // 評判が半分になるまでの年数（人々は少しずつ忘れる）
     limit: 100,
     good: 40, // 評判がこの値以上なら善い神
     fear: -40, // 評判がこの値以下なら悪い神（人々は神を恐れる）

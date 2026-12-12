@@ -4,7 +4,7 @@
 // 今の力は、記録（このブラウザで最初に開いた時刻と、介入の記録）と今の現実の時刻から、
 // 毎回計算し直す（タイマーやフレームの数を足し上げない）
 import { CONFIG } from "./config.js";
-import { formatDuration, realTimeAt } from "./clock.js";
+import { formatDuration, realTimeOfYear } from "./clock.js";
 import { goodSpans } from "./faith.js";
 
 const POWER = CONFIG.power;
@@ -13,13 +13,12 @@ const NORMAL_MS = POWER.minutes * MS_PER_MINUTE; // ふだん、1つたまるの
 const FAITH_MS = POWER.faithMinutes * MS_PER_MINUTE; // 信仰の恵みのあいだ
 
 // 宗教があり評判が +40 以上のあいだを、現実の時刻にする: [{ start, end }]（時刻の順）。
-// 評判が +40 を下回る時点（faith.js の goodSpans。発展の時間）を、時代の移り変わり eras で
-// 世界年にし、倍率の記録 rates で現実の時刻に直す。まだ来ていない時点は、今の倍率のまま
-// 進んだときの時刻（倍率を変えれば、次のフレームで求め直す）
-function faithTimes(acts, nowMs, rates, eras) {
+// 評判が +40 を下回る世界年（faith.js の goodSpans）を、倍率の記録 rates で現実の時刻に直す。
+// まだ来ていない時点は、今の倍率のまま進んだときの時刻（倍率を変えれば、次のフレームで求め直す）
+function faithTimes(acts, nowMs, rates) {
   return goodSpans(acts).map(({ start, end }) => ({
-    start: realTimeAt(start, nowMs, rates, eras),
-    end: realTimeAt(end, nowMs, rates, eras),
+    start: realTimeOfYear(start, nowMs, rates),
+    end: realTimeOfYear(end, nowMs, rates),
   }));
 }
 
@@ -57,17 +56,16 @@ function chargedAt(from, need, times) {
 }
 
 // 現実の時刻 nowMs の神の力。records は保存した記録（firstOpened・interventions・rates を使う）。
-// acts は雨が続いて起きた洪水も含めた介入（interventions.js の allActs。評判を求めるのに使う）、
-// eras は時代の移り変わり（tech.js の researchAt）。
+// acts は雨が続いて起きた洪水も含めた介入（interventions.js の allActs。評判を求めるのに使う）。
 // 戻り値は { amount, count, nextAt, minutes, faith }:
 // ・amount: たまっている量（0〜最大。小数の部分は、たまりかけの1つの割合）
 // ・count: 使える力の数
 // ・nextAt: 次の1つがたまる現実の時刻（満タンなら null）
 // ・minutes: 今、1つたまるのにかかる現実の分
 // ・faith: 今、信仰の恵みで速くたまっているか
-export function powerAt(nowMs, records, acts, eras) {
+export function powerAt(nowMs, records, acts) {
   const { max } = POWER;
-  const times = faithTimes(acts, nowMs, records.rates, eras);
+  const times = faithTimes(acts, nowMs, records.rates);
   // このブラウザで最初に開いた時刻に、満タンから始まる
   let amount = max;
   let from = records.firstOpened ?? records.rates[0].t;
