@@ -1,6 +1,6 @@
 // 人の見た目と歩き方: 人口から人の数を決め、都市のまわりや道を行き来させる。
 // 歩く位置は、現実の時刻から計算する（フレーム数は数えない）。
-// view は画面の中の大地の位置と大きさ（world.js が作る）
+// view は地図の座標を世界の座標に直す関数と、大きさの基準（world.js が作る）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
 import { roadPoint, sitesInLook, shareAmong, ROADS } from "./map.js";
@@ -19,7 +19,7 @@ export function peopleCount(population) {
   return Math.min(max, Math.max(min, count));
 }
 
-// 人の形（足もとを原点に、奥行き 1 の大きさで描く。置くときに奥行きで縮める）
+// 人の形（足もとを原点に描く）
 function drawPerson(g, view, cloth, skin) {
   const u = view.unit * WORLD.people.scale;
   const legs = mixColor(cloth, 0x000000, 0.45);
@@ -94,15 +94,13 @@ export function movePeople(people, view, nowMs) {
       u = site.u + person.r * site.rx * Math.cos(angle);
       v = site.v + person.r * site.ry * Math.sin(angle);
     }
-    const { x, y } = view.toScreen(u, v);
-    const k = view.depth(v);
+    const { x, y } = view.toWorld(u, v);
     // 歩くたびに少し上下する（行き来の端で向きを変えるときは止まる。
     // 一歩のタイミングは人ごとにずらす）
     const moving = Math.abs(Math.cos(phase));
     const stride = (Math.PI * nowMs) / stepMs + person.phase * 10;
-    const bob = Math.abs(Math.sin(stride)) * moving * view.unit * 0.03 * k;
+    const bob = Math.abs(Math.sin(stride)) * moving * view.unit * 0.03;
     person.g.position.set(x, y - bob);
-    person.g.scale.set(k);
     person.g.zIndex = y;
   }
 }

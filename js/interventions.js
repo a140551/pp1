@@ -120,8 +120,9 @@ export function outlineOf(place, grow = 1) {
     }
     return points;
   }
-  const from = Math.max(0, place.v - place.ry);
-  const to = Math.min(1, place.v + place.ry);
+  const [top, bottom] = CONFIG.world.region.extent.v; // 描く範囲の上と下の端
+  const from = Math.max(top, place.v - place.ry);
+  const to = Math.min(bottom, place.v + place.ry);
   const right = [];
   const left = [];
   for (let i = 0; i <= 24; i++) {

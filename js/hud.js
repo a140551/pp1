@@ -461,7 +461,7 @@ export function createHud(app, records) {
     updateBanner(civ, faith, nowMs);
   }
 
-  // 上の表示の下の端（世界の地平線は、ここより下に置く）
+  // 上の表示の下の端（カメラの「全体」では、世界をここより下に見せる）
   function bottom() {
     return panelsBottom;
   }

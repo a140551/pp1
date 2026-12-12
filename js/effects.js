@@ -1,6 +1,7 @@
 // 介入の演出: 起きてすぐの雨・ひらめきの光などを描く（毎フレーム描き直す）。
 // 演出の進み具合は、介入の現実の時刻からの経過（Date から計算）で決める。
-// view は画面の中の大地の位置と大きさ（world.js が作る）
+// 位置は世界の座標（カメラで動かす前）。view は地図の座標を世界の座標に直す関数と、
+// 大きさの基準（world.js が作る）
 import { CONFIG } from "./config.js";
 import { fadeInOut } from "./draw.js";
 import { drawFlames, hash } from "./buildings.js";
@@ -9,17 +10,17 @@ import { riverAt } from "./map.js";
 
 const TYPES = CONFIG.interventions.types;
 
-// 介入 act の範囲 place（地図の上）を、画面の上の中心 center と半径 rx・ry にする
-// （s は奥行きに合わせた大きさの目安）
+// 介入 act の範囲 place（地図の上）を、世界の中心 center と半径 rx・ry にする
+// （s は大きさの目安）
 function screenArea(view, act) {
   const place = placeOf(act);
-  const center = view.toScreen(place.u, place.v);
+  const center = view.toWorld(place.u, place.v);
   return {
     view,
     place,
     center,
-    rx: view.toScreen(place.u + place.rx, place.v).x - center.x,
-    ry: view.toScreen(place.u, place.v + place.ry).y - center.y,
+    rx: view.toWorld(place.u + place.rx, place.v).x - center.x,
+    ry: view.toWorld(place.u, place.v + place.ry).y - center.y,
     s: view.size(place.v),
   };
 }
@@ -74,9 +75,9 @@ function beamFill() {
   return beamGradient;
 }
 
-// 光の柱の形: 画面の上の端（幅 top）から、地面の楕円（半径 rx・ry）の手前の縁まで
-function beamPoints(x, y, top, rx, ry) {
-  const points = [x - top, 0, x + top, 0];
+// 光の柱の形: 高さ sky の所（幅 top）から、地面の楕円（半径 rx・ry）の手前の縁まで
+function beamPoints(x, y, sky, top, rx, ry) {
+  const points = [x - top, sky, x + top, sky];
   for (let i = 0; i <= 12; i++) {
     const angle = (Math.PI * i) / 12; // 右の端から、手前を通って左の端まで
     points.push(x + rx * Math.cos(angle), y + ry * Math.sin(angle));
@@ -119,7 +120,8 @@ function drawInspiration(g, { center, rx, ry, s }, { alpha, age, nowMs }) {
     [0.3, 1, 0.5],
     [0.08, 0.4, 0.7],
   ]) {
-    g.poly(beamPoints(x, y, rx * top, rx * width, ry * width)).fill({
+    const sky = y - s * 16; // 光の柱の上の端（都市の上の空）
+    g.poly(beamPoints(x, y, sky, rx * top, rx * width, ry * width)).fill({
       fill: beamFill(),
       alpha: a * alpha,
     });
@@ -169,17 +171,18 @@ function drawFire(g, { center, rx, ry, lost }, { alpha, nowMs }) {
 function drawFlood(g, { view, place, s, lost }, { alpha, age, nowMs }) {
   const { look } = TYPES.flood;
   const grow = Math.min(1, age / 1500);
-  const outline = outlineOf(place, grow).map(([u, v]) => view.toScreen(u, v));
+  const outline = outlineOf(place, grow).map(([u, v]) => view.toWorld(u, v));
   g.poly(outline).fill({ color: look.water, alpha: 0.75 * alpha });
   // 波（上流から下流へ、2.4秒で流れる）
   for (let i = 0; i < 28; i++) {
     const t = ((nowMs / 2400 + hash(i, 9)) % 1) * 2 - 1;
     const v = place.v + t * place.ry;
-    if (v < 0 || v > 1) continue;
+    const [top, bottom] = CONFIG.world.region.extent.v;
+    if (v < top || v > bottom) continue;
     const river = riverAt(v);
     const reach = river.half + place.rx * grow * Math.sqrt(1 - t * t);
     const across = (hash(i, 10) * 2 - 1) * reach * 0.8;
-    const { x, y } = view.toScreen(river.u + across, v);
+    const { x, y } = view.toWorld(river.u + across, v);
     const w = view.size(v) * 0.3;
     g.moveTo(x - w, y).quadraticCurveTo(x, y - w * 0.45, x + w, y);
   }
@@ -221,7 +224,7 @@ export function drawEffects(g, view, acts, nowMs, ruins) {
     const lost = [];
     for (const [place, cause] of ruins) {
       if (cause !== act) continue;
-      const { x, y } = view.toScreen(place.u, place.v);
+      const { x, y } = view.toWorld(place.u, place.v);
       const s = view.size(place.v) * CONFIG.world.buildingScale;
       lost.push({ x, y, s, seed: place.seed });
     }

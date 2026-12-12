@@ -1,9 +1,13 @@
-// 地図: 川の形・都市の区画・畑・道・木や大地のまだらの場所を決める（描かずに、場所だけを計算する）。
-// u は左右（左端 0〜右端 1）、v は奥行き（地平線 0〜画面の下 1）。
-// 場所は決まった種の乱数で作るので、開くたびに同じ景色になる
+// 地図: 川の形・都市の区画・畑・道の場所を決める（描かずに、場所だけを計算する）。
+// 場所は、はじまりの土地の地図の座標 u（左右: 左端 0〜右端 1）・v（上下: 上端 0〜下端 1）で表す。
+// 川と道は、はじまりの土地の外（描く範囲）までのびる。
+// 場所は決まった種の乱数で作るので、開くたびに同じ景色になる（木と山は planet.js）
 import { CONFIG } from "./config.js";
 
 const WORLD = CONFIG.world;
+// 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
+const FARMING = 1; // 畑
+const CITY = 2; // 道
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // 黄金角（約137.5°）
 
 // 種から、決まった順に 0〜1 の数を出す乱数（mulberry32 という作り方）
@@ -18,13 +22,18 @@ function makeRandom(seed) {
   };
 }
 
-// 奥行き v での、川のまんなか（u）と川幅の半分
+// 上下の位置 v での、川のまんなか（u）と川幅の半分。
+// 大きなくねりに小さなくねりを重ね、下流（下）ほど少しずつ太くする
 export function riverAt(v) {
-  const { center, swing, waves, phase, width } = WORLD.river;
-  const amp = swing[0] + (swing[1] - swing[0]) * v;
+  const { center, swing, waves, phase, wiggle, width } = WORLD.river;
+  const [top, bottom] = WORLD.region.extent.v;
+  const t = Math.min(1, Math.max(0, (v - top) / (bottom - top)));
   return {
-    u: center + amp * Math.sin(waves * v + phase),
-    half: width[0] + (width[1] - width[0]) * Math.pow(v, 1.3),
+    u:
+      center +
+      swing * Math.sin(waves * v + phase) +
+      wiggle[0] * Math.sin(wiggle[1] * v + 1),
+    half: width[0] + (width[1] - width[0]) * t,
   };
 }
 
@@ -39,7 +48,7 @@ function siteDistance(site, u, v) {
   return Math.hypot((u - site.u) / site.rx, (v - site.v) / site.ry);
 }
 
-// 点 [u, v] から線分 a–b までの距離（奥行きは、見た目に合わせて 1.5 倍に数える）
+// 点 [u, v] から線分 a–b までの距離（上下は、見た目に合わせて 1.5 倍に数える）
 function segmentDistance([u, v], [au, av], [bu, bv]) {
   const du = bu - au;
   const dv = (bv - av) * 1.5;
@@ -185,61 +194,36 @@ for (const road of ROADS) {
   }
 }
 
-// 畑の上か（まわりの少しのすき間も含める）
-function onField(u, v) {
+// 畑の囲み（左右と上下の端。まわりの少しのすき間も含める）を、畑ごとに付けておく
+for (const field of FIELDS) {
   const margin = 0.012;
-  return FIELDS.some(({ points }) => {
-    const us = points.map((p) => p[0]);
-    const vs = points.map((p) => p[1]);
-    return (
-      u > Math.min(...us) - margin &&
-      u < Math.max(...us) + margin &&
-      v > Math.min(...vs) - margin &&
-      v < Math.max(...vs) + margin
-    );
-  });
+  const us = field.points.map((p) => p[0]);
+  const vs = field.points.map((p) => p[1]);
+  field.box = {
+    u0: Math.min(...us) - margin,
+    u1: Math.max(...us) + margin,
+    v0: Math.min(...vs) - margin,
+    v1: Math.max(...vs) + margin,
+  };
 }
 
-// 木の場所: 川・都市・畑・道を避けて散らす。奥から順に並べる（手前の木をあとから描くため）
-function makeTrees() {
-  const trees = [];
-  for (let tries = 0; tries < WORLD.trees * 50; tries++) {
-    if (trees.length >= WORLD.trees) break;
-    const u = random();
-    const v = 0.02 + random() * 0.9;
-    const blocked =
-      riverGap(u, v) < 0.02 ||
-      SITES.some((site) => siteDistance(site, u, v) < 1.5) ||
-      onField(u, v) ||
-      ROADS.some((road) => segmentDistance([u, v], road.a, road.b) < 0.025) ||
-      trees.some((tree) => Math.hypot(tree.u - u, (tree.v - v) * 1.5) < 0.03);
-    if (blocked) continue;
-    trees.push({
-      u,
-      v,
-      size: 0.8 + random() * 0.45,
-      evergreen: random() < 0.3,
-    });
-  }
-  return trees.sort((a, b) => a.v - b.v);
+// 畑 field の上か（まわりの少しのすき間も含める）
+function onField(field, u, v) {
+  const { u0, u1, v0, v1 } = field.box;
+  return u > u0 && u < u1 && v > v0 && v < v1;
 }
 
-// 大地のまだら（少し明るい所と暗い所）。size は横の半径（u）、tone は +1 明るい・−1 暗い
-function makePatches() {
-  const patches = [];
-  for (let i = 0; i < WORLD.patches; i++) {
-    patches.push({
-      u: random(),
-      v: 0.04 + random() * 0.96,
-      size: 0.03 + random() * 0.06,
-      tone: random() < 0.5 ? -1 : 1,
-    });
-  }
-  return patches.sort((a, b) => a.v - b.v);
+// 大地の見た目 look のとき、木が生えている所か: 川から離れていて、人が住む都市・その畑（村から）・
+// 道（都市から）から離れている所。人が住む所が広がると、そこの森は切り開かれる
+export function isOpenLand(u, v, look) {
+  if (riverGap(u, v) < 0.02) return false;
+  const sites = sitesInLook(look);
+  if (sites.some((site) => siteDistance(site, u, v) < 1.5)) return false;
+  const farms = look >= FARMING ? sites.flatMap((site) => site.fields) : [];
+  if (farms.some((field) => onField(field, u, v))) return false;
+  if (look < CITY) return true;
+  return !ROADS.some((road) => segmentDistance([u, v], road.a, road.b) < 0.025);
 }
-
-export const TREES = makeTrees();
-export const PATCHES = makePatches();
 
 // 大地の見た目 look で建物のある都市
 // （焚き火と小屋のころは1つ目だけ、村のころは2つ目まで、都市からは全部）

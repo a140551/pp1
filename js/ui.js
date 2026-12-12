@@ -88,16 +88,19 @@ const ICONS = {
 };
 
 // 下の枠を作って舞台に置く。world は画面の位置と地図の位置を直す関数
-// （toMap・toScreen）を持つ。act(type, u, v) は介入を起こし、{ ok, message } を返す。
+// （toMap・toScreen）を持つ。camera はドラッグしたかを知らせる（camera.js）。
+// act(type, u, v) は介入を起こし、{ ok, message } を返す。
 // changeRate(rate, t) は「現実の時刻 t から、倍率 rate で進む」倍率の記録を足す。
-// openTimeline() は年表を、openTech() は技術の一覧を開く。戻り値は { layout, update }
+// openTimeline() は年表を、openTech() は技術の一覧を開く。戻り値は { layout, update, top }
 export function createUi(
   app,
-  { world, act, changeRate, openTimeline, openTech },
+  { world, camera, act, changeRate, openTimeline, openTech },
 ) {
   const marker = new PIXI.Graphics(); // 場所の目印（ポインターの所）
   const bar = new PIXI.Container();
   const barBg = new PIXI.Graphics();
+  // 枠の上を押したときは、世界を動かさない（カメラは、世界の上で押したときだけ動く）
+  barBg.eventMode = "static";
   bar.addChild(barBg);
   // 選んでいるあいだの案内と、起こしたときの知らせ。
   // 文字のまわりを暗く縁取って、雪の上でも読めるようにする
@@ -220,7 +223,8 @@ export function createUi(
   }
 
   // 大地をクリックしたら、選んでいる介入をその場所で起こす。
-  // 下の枠で押し始めたとき（スライダーを動かして、大地の上で離したときなど）は起こさない
+  // 下の枠で押し始めたとき（スライダーを動かして、大地の上で離したときなど）と、
+  // 世界をドラッグして動かしたときは起こさない
   app.stage.eventMode = "static";
   app.stage.hitArea = app.screen;
   app.stage.on("pointermove", (event) => {
@@ -232,7 +236,7 @@ export function createUi(
   app.stage.on("pointertap", (event) => {
     const point = { x: event.global.x, y: event.global.y };
     pointer = point;
-    if (!selected || pressedOnBar || onBar(point)) return;
+    if (!selected || pressedOnBar || onBar(point) || camera.dragged()) return;
     const place = world.toMap(point.x, point.y);
     if (!place) {
       say(TARGETS[TYPES[selected].target].miss, false);
@@ -348,8 +352,17 @@ export function createUi(
     const above = hint.visible ? hint.height + 6 : 0;
     message.position.set(app.screen.width / 2, hint.y - above);
     drawMarker(nowMs, civ.look);
-    app.stage.cursor = selected ? "crosshair" : "default";
+    // ポインターの形: ドラッグしているあいだはつかんだ手、介入を選んでいるあいだは十字、
+    // それ以外は開いた手（ドラッグで世界を動かせることを見せる）
+    let cursor = selected ? "crosshair" : "grab";
+    if (camera.dragging()) cursor = "grabbing";
+    app.stage.cursor = cursor;
   }
 
-  return { layout, update };
+  // 下の枠の上の端（カメラの「全体」では、世界をここより上に見せる）
+  function top() {
+    return bar.y;
+  }
+
+  return { layout, update, top };
 }

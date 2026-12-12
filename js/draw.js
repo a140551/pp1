@@ -1,4 +1,5 @@
-// 描画の部品: 空・文字・枠・小さいボタン・季節の輪・札・進み具合の棒・評判のメーター・神の力の玉など（PixiJS で描く）
+// 描画の部品: 評判でのせる光・文字・枠・小さいボタン・季節の輪・札・進み具合の棒・評判のメーター・
+// 神の力の玉など（PixiJS で描く）
 import { CONFIG } from "./config.js";
 
 // 2つの色を t（0〜1）の割合で混ぜる
@@ -25,52 +26,43 @@ function verticalGradient(stops) {
   });
 }
 
-// 空（上から地平線へ、だんだん明るくなる）と、神の評判で空にのせる色。
-// 戻り値は { layout（画面の大きさと地平線の高さに合わせて描き直す）, update（毎フレーム） }
-export function createSky(app) {
-  const { skyTop, skyBottom } = CONFIG.color;
-  const tint = CONFIG.faith.sky;
-  const gradient = verticalGradient([
-    [0, skyTop],
-    [1, skyBottom],
-  ]);
-  // 善い神: 地平線から暖かい光がさす。悪い神: 上から暗くなる
+// 神の評判で大地にのせる光（世界の上、上の表示の下に重ねる）。
+// 善い神なら上から暖かい光を足して明るく、悪い神なら上から暗くする。
+// 戻り値は { update（毎フレーム） }
+export function createMood(app) {
+  const tint = CONFIG.faith.mood;
   const goodLight = verticalGradient([
-    [0, tint.good, 0.15],
-    [1, tint.good, 1],
+    [0, tint.good, 1],
+    [1, tint.good, 0.35],
   ]);
   const badDark = verticalGradient([
     [0, tint.bad, 1],
-    [1, tint.bad, 0.45],
+    [1, tint.bad, 0.5],
   ]);
-  const sky = new PIXI.Graphics();
   const mood = new PIXI.Graphics();
-  app.stage.addChild(sky, mood);
-  let horizon = 0;
-  let drawn = null; // 描いてある「色の濃さ・地平線の高さ」
+  mood.eventMode = "none";
+  app.stage.addChild(mood);
+  let drawn = null; // 描いてある「向き・濃さ・画面の大きさ」
 
-  function layout(newHorizon) {
-    horizon = newHorizon;
-    sky.clear().rect(0, 0, app.screen.width, horizon).fill(gradient);
-    drawn = null;
-  }
-
-  // 毎フレーム: 評判 reputation（−100〜+100）の大きさに合わせて、空に色をのせる
+  // 毎フレーム: 評判 reputation（−100〜+100）の大きさに合わせて、光の濃さを変える
   function update(reputation) {
     const t = reputation / CONFIG.faith.limit;
     const strength = t >= 0 ? t * tint.goodAlpha : -t * tint.badAlpha;
     const alpha = Math.round(strength * 200) / 200; // 少し変わっただけでは描き直さない
-    const key = `${Math.sign(t)} ${alpha} ${horizon} ${app.screen.width}`;
+    const { width, height } = app.screen;
+    const key = `${Math.sign(t)} ${alpha} ${width} ${height}`;
     if (key === drawn) return;
     drawn = key;
     mood.clear();
     if (alpha <= 0) return;
+    // 善い神の光は、色を足して明るくする
+    mood.blendMode = t >= 0 ? "add" : "normal";
     mood
-      .rect(0, 0, app.screen.width, horizon)
+      .rect(0, 0, width, height)
       .fill({ fill: t >= 0 ? goodLight : badDark, alpha });
   }
 
-  return { layout, update };
+  return { update };
 }
 
 export function makeText(style) {

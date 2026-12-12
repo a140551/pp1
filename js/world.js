@@ -1,11 +1,20 @@
-// 世界の見た目の組み立て: 地面（land.js）・木・建物（buildings.js）・神殿（temples.js）・
-// 人（people.js）を重ねて置く。季節（世界年の小数部分）で色が変わり、大地の見た目と建物の数
-// （文明のようす）で町が変わる。炎・煙・灯・神殿の光・人の歩き・川のきらめきは、
+// 世界の見た目の組み立て: 地面・山・森・川・畑・道（land.js）・建物（buildings.js）・
+// 神殿（temples.js）・人（people.js）を重ねて、世界（scene）に置く。世界はカメラ（camera.js）で
+// 拡大・縮小して動かす。季節（世界年の暦）で色が変わり、大地の見た目と建物の数（文明のようす）で
+// 町が変わる。地形は乱数の種から作る（planet.js）。炎・煙・灯・神殿の光・人の歩き・川のきらめきは、
 // 現実の時刻から位置や明るさを計算する（フレーム数は数えない）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
-import { roadPoint, sitesInLook, townAt, ROADS, TREES } from "./map.js";
-import { drawLand, drawShimmer, roadColor } from "./land.js";
+import { roadPoint, sitesInLook, townAt, ROADS } from "./map.js";
+import { makeTerrain, natureOf } from "./planet.js";
+import {
+  drawFarmsAndRoads,
+  drawNature,
+  drawRiver,
+  drawShimmer,
+  makeGround,
+  roadColor,
+} from "./land.js";
 import { makePeople, movePeople, peopleCount } from "./people.js";
 import { actsWithin, recentActs } from "./interventions.js";
 import { drawEffects } from "./effects.js";
@@ -25,6 +34,7 @@ import { drawAltar, drawTemple, templeGlow } from "./temples.js";
 import { moodOf } from "./faith.js";
 
 const WORLD = CONFIG.world;
+const REGION = WORLD.region;
 
 // 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const HUNTING = 0; // 焚き火と小屋
@@ -60,66 +70,71 @@ function seasonLook(p) {
   };
 }
 
-// 画面の中の大地の位置と大きさ。地図の位置 u・v を画面の位置に直す関数も持つ
-function makeView(width, height, horizon, ground, unit) {
-  // 奥ほど小さく描くための倍率
-  const depth = (v) => 0.45 + 0.75 * v;
-  return {
-    width,
-    height,
-    horizon,
-    ground,
-    unit,
-    depth,
-    // u・v を画面の位置に直す
-    toScreen: (u, v) => ({ x: u * width, y: horizon + v * ground }),
-    // 奥行き v での、木や道の大きさの基準
-    size: (v) => unit * depth(v),
-  };
-}
+// 地図の座標 u・v を世界の座標に直す関数と、木・建物・人の大きさの基準（unit）。
+// 世界の座標は、はじまりの土地の左上を (0, 0) とし、カメラで動かす前の位置
+const view = {
+  unit: REGION.unit,
+  toWorld: (u, v) => ({ x: u * REGION.width, y: v * REGION.height }),
+  size: () => REGION.unit,
+};
 
-// 広葉樹の花の位置（葉の中心からのずれ。木の大きさを 1 とする）
-const BLOSSOM_SPOTS = [
-  [-0.3, -0.74],
-  [0.3, -0.76],
-  [-0.12, -1.08],
-  [0.14, -1.1],
-  [0, -0.86],
-  [-0.22, -0.92],
-  [0.24, -0.94],
-];
-
-// 世界を作って舞台に置く。戻り値は { layout, update, toMap, toScreen }
-export function createWorld(app) {
-  // 地面（大地・川・畑・道）: 季節が1段階進んだとき、町が変わったとき、
-  // 画面の大きさが変わったときに描き直す
+// 世界を作って舞台に置く。seed は乱数の種（地形を決める）。
+// 戻り値は { scene, bounds, update, toMap, toScreen }
+export function createWorld(app, seed) {
+  // 世界: カメラで拡大・縮小して動かす入れ物（中の部品は押せない。押したことは舞台が受け取る）
+  const scene = new PIXI.Container({ isRenderGroup: true });
+  scene.eventMode = "none";
+  // 地形を乱数の種から作る
+  const scenery = natureOf(makeTerrain(seed));
+  // 地面（季節の色を掛ける）・岩肌（どちらも一度だけ絵にしたもの）・川岸と川（季節の色を掛ける）
+  const { ground, dry, rocks } = makeGround(app.renderer, scenery);
+  const bank = new PIXI.Graphics();
+  const water = new PIXI.Graphics();
+  // 畑と道: 季節が1段階進んだとき、町が変わったときに描き直す
   const land = new PIXI.Graphics();
   // 川のきらめき: 毎フレーム描き直す
   const shimmer = new PIXI.Graphics();
-  // 地面の上に立つもの（木・建物・城壁・橋・人・炎・煙）。
+  // 木と山（大地の見た目が変わったときに描き直す）: 影と幹・針葉樹と山・針葉樹の雪・
+  // 広葉樹の葉・花・広葉樹の雪
+  const nature = {
+    under: new PIXI.Graphics(),
+    evergreen: new PIXI.Graphics(),
+    snow: new PIXI.Graphics(),
+    canopy: new PIXI.Graphics(),
+    blossom: new PIXI.Graphics(),
+    frost: new PIXI.Graphics(),
+  };
+  // 地面の上に立つもの（建物・城壁・橋・人・炎・煙）。
   // 足もとが手前（画面の下）にあるものほど、あとに描く（zIndex に足もとの高さを入れる）
   const things = new PIXI.Container();
   things.sortableChildren = true;
   // 介入の演出（雨など）: 毎フレーム描き直す
   const effects = new PIXI.Graphics();
-  // かすみ: 地平線の空の色を、手前に向かって透明にしていく
-  const haze = new PIXI.Graphics();
-  app.stage.addChild(land, shimmer, things, effects, haze);
-  const hazeGradient = new PIXI.FillGradient({
-    type: "linear",
-    start: { x: 0, y: 0 },
-    end: { x: 0, y: 1 },
-    colorStops: [0, 0.25, 0.5, 0.75, 1].map((offset) => ({
-      offset,
-      color: new PIXI.Color(CONFIG.color.skyBottom).setAlpha(
-        0.55 * (1 - offset) ** 2,
-      ),
-    })),
-  });
+  scene.addChild(
+    ground,
+    dry,
+    rocks,
+    bank,
+    water,
+    land,
+    shimmer,
+    nature.under,
+    nature.evergreen,
+    nature.snow,
+    nature.canopy,
+    nature.blossom,
+    nature.frost,
+    things,
+    effects,
+  );
+  app.stage.addChild(scene);
+  // 川を描く（一度だけ）
+  drawRiver(bank, water);
 
-  let view = null; // 画面の中の大地の位置と大きさ（makeView）
-  let look = null; // 今の季節の色
+  let look = null; // 今の季節の色（季節の段階のまんなか。畑・建物の雪に使う）
+  let painted = null; // 掛けている季節の色（大地・木の葉・川）
   let era = HUNTING; // 今の大地の見た目
+  let natureDrawn = false; // 木と山を描いたか
   let town = []; // 都市ごとの建物の区画と畑
   let ruins = new Map(); // 焼けたり壊れたりした建物の区画（→ その介入の記録）
   let temples = []; // 神殿の建っている都市の番号（SITES の順）
@@ -135,30 +150,23 @@ export function createWorld(app) {
   let altars = []; // 恐れの祭壇の炎
   let people = []; // 歩く人
 
-  // 奥行き v での、建物（城壁・焚き火も）の大きさの基準
-  function buildingSize(v) {
-    return view.size(v) * WORLD.buildingScale;
+  // 建物（城壁・焚き火も）の大きさの基準
+  function buildingSize() {
+    return REGION.unit * WORLD.buildingScale;
   }
 
-  // 画面の大きさに合わせて大地の位置を決める。top は上の表示の下の端。
-  // 戻り値は地平線の高さ（空はそこまで描く）
-  function layout(top) {
-    const { width, height } = app.screen;
-    const horizon = Math.round(
-      Math.max(top + WORLD.horizonGap, height * WORLD.horizonMin),
-    );
-    const ground = height - horizon;
-    // 木や建物の大きさの基準（狭い画面でも小さくなりすぎないようにする）
-    const unit = Math.min(Math.max(width / 42, 13), ground / 16);
-    view = makeView(width, height, horizon, ground, unit);
-    // 遠くのものほど、地平線の空の色にかすませる（奥行き 0.4 まで届く）
-    haze
-      .clear()
-      .rect(0, horizon, width, ground * 0.4)
-      .fill(hazeGradient);
-    drawnKey = null; // 次のフレームで描き直す
-    crowdKey = null;
-    return horizon;
+  // 見せる範囲（fit: はじまりの土地）と、描く範囲（extent）。どちらも世界の座標
+  function bounds() {
+    const { width, height, extent } = REGION;
+    return {
+      fit: { x: 0, y: 0, width, height },
+      extent: {
+        x: extent.u[0] * width,
+        y: extent.v[0] * height,
+        width: (extent.u[1] - extent.u[0]) * width,
+        height: (extent.v[1] - extent.v[0]) * height,
+      },
+    };
   }
 
   // ----- 地面の上に立つもの -----
@@ -172,50 +180,10 @@ export function createWorld(app) {
     return g;
   }
 
-  // 木: 広葉樹は季節で葉の色が変わる（春は花、秋は紅葉、冬は雪）。
-  // 針葉樹は一年中緑で、冬は先に雪が積もる。index は木の番号（花の散る順をずらす）
-  function drawTree(g, tree, index) {
-    const { x, y } = view.toScreen(tree.u, tree.v);
-    const s = view.size(tree.v) * tree.size;
-    g.ellipse(x, y, s * 0.42, s * 0.1).fill({ color: 0x000000, alpha: 0.18 });
-    g.rect(x - s * 0.06, y - s * 0.5, s * 0.12, s * 0.5).fill(WORLD.trunk);
-    if (tree.evergreen) {
-      for (let k = 0; k < 3; k++) {
-        const top = y - s * (1.7 - k * 0.38);
-        const half = s * (0.26 + k * 0.1);
-        const bottom = top + s * 0.62;
-        g.poly([x, top, x - half, bottom, x + half, bottom]).fill(
-          WORLD.evergreen,
-        );
-        if (look.snow > 0.05) {
-          const cap = top + s * 0.25;
-          const capHalf = half * 0.4;
-          g.poly([x, top, x - capHalf, cap, x + capHalf, cap]).fill({
-            color: 0xf4f7fb,
-            alpha: look.snow,
-          });
-        }
-      }
-    } else {
-      const shade = mixColor(look.foliage, 0x000000, 0.15);
-      g.circle(x - s * 0.22, y - s * 0.72, s * 0.3).fill(shade);
-      g.circle(x + s * 0.24, y - s * 0.74, s * 0.3).fill(shade);
-      g.circle(x, y - s * 0.95, s * 0.4).fill(look.foliage);
-      // 花は数で表す（色を混ぜると、桃色と緑のあいだで灰色になるため）。
-      // 花の量が減ると、木ごとに違う順で1つずつ散っていく
-      BLOSSOM_SPOTS.forEach(([dx, dy], k) => {
-        const order = ((k + 0.5) / BLOSSOM_SPOTS.length + index * 0.37) % 1;
-        if (order < look.blossom) {
-          g.circle(x + s * dx, y + s * dy, s * 0.17).fill(WORLD.blossom);
-        }
-      });
-    }
-  }
-
   // 狩りの時代の焚き火（野営地のまんなか）。炎は毎フレーム描き直す
   function addCampfire(site) {
-    const { x, y } = view.toScreen(site.u, site.v);
-    const s = buildingSize(site.v);
+    const { x, y } = view.toWorld(site.u, site.v);
+    const s = buildingSize();
     drawCampfire(addFixture(y), { x, y, s });
     fire = { g: addFixture(y + 0.01), x, y, s };
   }
@@ -229,8 +197,8 @@ export function createWorld(app) {
     const pointAt = (angle) => {
       const v = site.v + radius * site.ry * Math.sin(angle);
       const u = site.u + radius * site.rx * Math.cos(angle);
-      const { x, y } = view.toScreen(u, v);
-      const s = buildingSize(v);
+      const { x, y } = view.toWorld(u, v);
+      const s = buildingSize();
       return { x, y, s, h: s * height };
     };
     const gates = site.gates.map(
@@ -256,9 +224,9 @@ export function createWorld(app) {
       if (!road.bridge) continue;
       const [u1, v1] = roadPoint(road, road.bridge.from);
       const [u2, v2] = roadPoint(road, road.bridge.to);
-      const a = view.toScreen(u1, v1);
-      const b = view.toScreen(u2, v2);
-      const s = view.size((v1 + v2) / 2);
+      const a = view.toWorld(u1, v1);
+      const b = view.toWorld(u2, v2);
+      const s = view.unit;
       drawBridge(addFixture((a.y + b.y) / 2), {
         a,
         b,
@@ -283,8 +251,8 @@ export function createWorld(app) {
   // 神殿と、その手前に重ねる光（色を足して明るくする）を置く。
   // 人々が神を恐れているあいだは、使われなくなった見た目にする
   function addTemple(place) {
-    const { x, y } = view.toScreen(place.u, place.v);
-    const s = buildingSize(place.v);
+    const { x, y } = view.toWorld(place.u, place.v);
+    const s = buildingSize();
     const g = addFixture(y);
     const glow = addFixture(y + 0.02);
     glow.blendMode = "add";
@@ -306,13 +274,13 @@ export function createWorld(app) {
     const { u, v } = CONFIG.faith.altar;
     const au = site.u + u * site.rx;
     const av = site.v + v * site.ry;
-    const { x, y } = view.toScreen(au, av);
-    const s = buildingSize(av);
+    const { x, y } = view.toWorld(au, av);
+    const s = buildingSize();
     const flame = drawAltar(addFixture(y), { x, y, s, snow: look.snow });
     altars.push({ g: addFixture(y + 0.01), ...flame });
   }
 
-  // 木・建物・神殿・祭壇・城壁・橋・焚き火を置き直す
+  // 建物・神殿・祭壇・城壁・橋・焚き火を置き直す
   function buildThings() {
     for (const g of fixtures) g.destroy();
     fixtures = [];
@@ -321,9 +289,6 @@ export function createWorld(app) {
     beacons = [];
     glows = [];
     altars = [];
-    TREES.forEach((tree, index) => {
-      drawTree(addFixture(view.toScreen(tree.u, tree.v).y), tree, index);
-    });
     town.forEach(({ site, places, extra }, i) => {
       if (era === HUNTING) addCampfire(site);
       if (era === CITY) addWalls(site);
@@ -333,8 +298,8 @@ export function createWorld(app) {
       if (temple && !ruins.has(temple)) addTemple(temple);
       places.forEach((place, index) => {
         if (place === temple && !ruins.has(place)) return;
-        const { x, y } = view.toScreen(place.u, place.v);
-        const s = buildingSize(place.v);
+        const { x, y } = view.toWorld(place.u, place.v);
+        const s = buildingSize();
         const { seed, r } = place;
         if (ruins.has(place)) {
           const cause = ruins.get(place).type; // 焼けたか、水に流されたか
@@ -368,6 +333,25 @@ export function createWorld(app) {
   }
 
   // ----- 毎フレーム -----
+
+  // 季節の色を、大地・木の葉・川に掛ける（季節のめぐりの進み具合 progress。変わったときだけ）
+  function paint(progress) {
+    const now = seasonLook(progress);
+    const key = [now.ground, now.foliage, now.water, now.snow, now.blossom];
+    if (painted && key.every((value, i) => value === painted[i])) return;
+    painted = key;
+    ground.tint = now.ground;
+    dry.alpha = 1 - now.snow;
+    water.tint = now.water;
+    bank.tint = mixColor(WORLD.bank, now.ground, 0.25 + 0.6 * now.snow);
+    nature.canopy.tint = now.foliage;
+    nature.snow.alpha = now.snow;
+    nature.snow.visible = now.snow > 0.02;
+    nature.blossom.alpha = now.blossom;
+    nature.blossom.visible = now.blossom > 0.02;
+    nature.frost.alpha = now.snow;
+    nature.frost.visible = now.snow > 0.02;
+  }
 
   // 動くもの（川のきらめき・炎・煙・赤い灯・神殿の光・祭壇の炎・人・介入の演出）を、
   // 現実の時刻 nowMs に合わせる
@@ -411,8 +395,8 @@ export function createWorld(app) {
     faith,
     templeTimes,
   }) {
-    if (!view) return;
     const progress = season ?? WORLD.fastSeason;
+    paint(progress);
     const step = Math.min(
       WORLD.seasonSteps - 1,
       Math.floor(progress * WORLD.seasonSteps),
@@ -433,12 +417,16 @@ export function createWorld(app) {
       drawnKey = key;
       // 段階のまんなかの色で描く
       look = seasonLook((step + 0.5) / WORLD.seasonSteps);
+      // 人が住む所が広がったら、切り開かれた森を描き直す
+      if (civ.look !== era || !natureDrawn)
+        drawNature(nature, scenery, civ.look);
+      natureDrawn = true;
       era = civ.look;
       town = townAt(era, civ.buildings);
       ruins = lost;
       temples = standing;
       fear = feared;
-      drawLand(land, view, look, era, town, wet, rich);
+      drawFarmsAndRoads(land, view, look, era, town, wet, rich);
       buildThings();
     }
     reputation = faith.reputation;
@@ -451,18 +439,24 @@ export function createWorld(app) {
     animate(nowMs, acts);
   }
 
-  // 画面の位置 (x, y) を、地図の位置 { u, v } に直す（大地の外なら null）
+  // 画面の位置 (x, y) を、地図の座標 { u, v } に直す（描く範囲の外なら null）
   function toMap(x, y) {
-    if (!view) return null;
-    const u = x / view.width;
-    const v = (y - view.horizon) / view.ground;
-    return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? { u, v } : null;
+    const p = scene.toLocal({ x, y });
+    const u = p.x / REGION.width;
+    const v = p.y / REGION.height;
+    const { extent } = REGION;
+    const inside =
+      u >= extent.u[0] &&
+      u <= extent.u[1] &&
+      v >= extent.v[0] &&
+      v <= extent.v[1];
+    return inside ? { u, v } : null;
   }
 
-  // 地図の位置 u・v を、画面の位置 { x, y } に直す
+  // 地図の座標 u・v を、画面の位置 { x, y } に直す
   function toScreen(u, v) {
-    return view.toScreen(u, v);
+    return scene.toGlobal(view.toWorld(u, v));
   }
 
-  return { layout, update, toMap, toScreen };
+  return { scene, bounds, update, toMap, toScreen };
 }
