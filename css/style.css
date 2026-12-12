@@ -1,0 +1,14 @@
+/* ページの背景とキャンバスの配置だけ。画面の中身はすべて PixiJS で描く */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #16223d;
+}
+
+canvas {
+  display: block;
+}
