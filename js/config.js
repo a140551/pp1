@@ -58,29 +58,43 @@ export const CONFIG = {
   eraBannerMs: 6000,
 
   // 神の介入（spec の表）。並べた順にボタンを置く。
-  // development は発展度、score は時代スコアの増減。blessing が true なら恵み、false なら災い
+  // development は発展度、score は時代スコアの増減。color はボタンと目印の色
+  // （恵みは青と金、災いは赤）。target は起こせる場所（land: 大地のどこでも、
+  // town: 人が住む所。押した所にいちばん近い所で起きる）。look は演出の色
   interventions: {
     shownMs: 6000, // すぐ起きる演出を見せる長さ（現実のミリ秒）
+    townArea: 1.3, // 人が住む所で起きる介入の範囲（都市の広がりを 1 とする。この中を押すと選べる）
     types: {
+      // 恵み
       rain: {
         name: "雨",
-        blessing: true,
+        color: 0x7cc0f2,
+        target: "land",
         development: 1,
         score: 1,
         done: "雨が降り、畑が潤った", // 起こしたときの知らせ
         area: { u: 0.12, v: 0.08 }, // 雨の降る広さ（半径）
         boost: { years: 5, factor: 1.5 }, // 5年間、人口が1.5倍の速さで育つ
+        look: { ground: 0x1d3350, streak: 0x9fbde0, cloud: 0x8794a6 },
+      },
+      // 恵み
+      inspiration: {
+        name: "ひらめき",
+        color: 0xf2c85b,
+        target: "town",
+        development: 5,
+        score: 2,
+        done: "人々にひらめきが訪れ、次の発明が早まった",
+        look: { light: 0xfff1c2, sparkle: 0xfff7dc },
       },
     },
   },
   // 画面の下のボタン
   ui: {
-    buttonWidth: 104,
+    buttonWidth: 104, // ボタンの幅（いちばん長い名前が入らなければ広げる）
     buttonHeight: 44,
     gap: 8, // ボタンのあいだ
     messageMs: 3600, // 知らせの文を出しておく長さ（現実のミリ秒）
-    blessing: 0x7cc0f2, // 恵みのボタンの色
-    disaster: 0xf08377, // 災いのボタンの色
     error: 0xffb4a8, // 起こせなかったときの知らせの色
   },
 

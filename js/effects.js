@@ -1,24 +1,33 @@
-// 介入の演出: 起きてすぐの雨などを描く（毎フレーム描き直す）。
+// 介入の演出: 起きてすぐの雨・ひらめきの光などを描く（毎フレーム描き直す）。
 // 演出の進み具合は、介入の現実の時刻からの経過（Date から計算）で決める。
 // view は画面の中の大地の位置と大きさ（world.js が作る）
 import { CONFIG } from "./config.js";
 import { fadeInOut } from "./draw.js";
 import { hash } from "./buildings.js";
+import { placeOf } from "./interventions.js";
 
 const TYPES = CONFIG.interventions.types;
 
-// 雨: 雲がかかり、雨の筋が落ちて、大地が濡れる。age は起きてからの現実のミリ秒
-function drawRain(g, view, act, age, nowMs) {
-  const alpha = fadeInOut(age, CONFIG.interventions.shownMs);
-  const { area } = TYPES.rain;
-  const center = view.toScreen(act.u, act.v);
-  const rx = view.toScreen(act.u + area.u, act.v).x - center.x;
-  const ry = view.toScreen(act.u, act.v + area.v).y - center.y;
-  const s = view.size(act.v);
+// 介入 act の範囲を、画面の上の中心 center と半径 rx・ry にする
+// （s は奥行きに合わせた大きさの目安）
+function screenArea(view, act) {
+  const place = placeOf(act);
+  const center = view.toScreen(place.u, place.v);
+  return {
+    center,
+    rx: view.toScreen(place.u + place.rx, place.v).x - center.x,
+    ry: view.toScreen(place.u, place.v + place.ry).y - center.y,
+    s: view.size(place.v),
+  };
+}
+
+// 雨: 雲がかかり、雨の筋が落ちて、大地が濡れる
+function drawRain(g, { center, rx, ry, s }, { alpha, nowMs }) {
+  const { look } = TYPES.rain;
   const cloud = center.y - s * 4.2; // 雲の下の端
   // 濡れた大地
   g.ellipse(center.x, center.y, rx, ry).fill({
-    color: 0x1d3350,
+    color: look.ground,
     alpha: 0.22 * alpha,
   });
   // 雨の筋: 雲から、それぞれの落ちる所まで（0.7秒で落ちる）
@@ -31,7 +40,7 @@ function drawRain(g, view, act, age, nowMs) {
   }
   g.stroke({
     width: Math.max(1, s * 0.04),
-    color: 0x9fbde0,
+    color: look.streak,
     alpha: 0.6 * alpha,
   });
   // 雲
@@ -39,15 +48,100 @@ function drawRain(g, view, act, age, nowMs) {
     const x = center.x + (i / 6 - 0.5) * rx * 1.6;
     const y = cloud - s * (0.25 + 0.35 * hash(i, 4));
     const w = s * (0.9 + 0.5 * hash(i, 5));
-    g.ellipse(x, y, w, w * 0.5).fill({ color: 0x8794a6, alpha: 0.9 * alpha });
+    g.ellipse(x, y, w, w * 0.5).fill({ color: look.cloud, alpha: 0.9 * alpha });
   }
 }
+
+// 光の柱の色（上は透けて、下ほど明るい）。最初に使うときに作り、毎フレーム使い回す
+let beamGradient = null;
+function beamFill() {
+  if (!beamGradient) {
+    const { light } = TYPES.inspiration.look;
+    const stop = (offset, alpha) => ({
+      offset,
+      color: new PIXI.Color(light).setAlpha(alpha),
+    });
+    beamGradient = new PIXI.FillGradient({
+      type: "linear",
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 1 },
+      colorStops: [stop(0, 0), stop(0.6, 0.3), stop(1, 0.85)],
+    });
+  }
+  return beamGradient;
+}
+
+// 光の柱の形: 画面の上の端（幅 top）から、地面の楕円（半径 rx・ry）の手前の縁まで
+function beamPoints(x, y, top, rx, ry) {
+  const points = [x - top, 0, x + top, 0];
+  for (let i = 0; i <= 12; i++) {
+    const angle = (Math.PI * i) / 12; // 右の端から、手前を通って左の端まで
+    points.push(x + rx * Math.cos(angle), y + ry * Math.sin(angle));
+  }
+  return points;
+}
+
+// 4つの角を持つ星（きらめき）: 角は上下左右、くぼみは斜め。塗るのは呼んだ側
+function sparkle(g, x, y, r) {
+  const points = [];
+  for (let i = 0; i < 8; i++) {
+    const angle = (Math.PI * i) / 4;
+    const d = i % 2 === 0 ? r : r * 0.4;
+    points.push({ x: x + d * Math.sin(angle), y: y - d * Math.cos(angle) });
+  }
+  g.poly(points);
+}
+
+// ひらめき: 空から都市へ光の柱が降りて、都市が明るくなり、きらめきが昇る。
+// 起きた瞬間には、都市から光の輪が広がる
+function drawInspiration(g, { center, rx, ry, s }, { alpha, age, nowMs }) {
+  const { color, look } = TYPES.inspiration;
+  const { x, y } = center;
+  const burst = age / 1200; // 光の輪は1.2秒で広がって消える
+  if (burst < 1) {
+    g.ellipse(x, y, rx * (0.4 + burst), ry * (0.4 + burst)).stroke({
+      width: Math.max(1.5, s * 0.12),
+      color: look.light,
+      alpha: 0.9 * (1 - burst),
+    });
+  }
+  // 照らされた都市
+  g.ellipse(x, y, rx, ry).fill({ color, alpha: 0.16 * alpha });
+  g.ellipse(x, y, rx * 0.55, ry * 0.55).fill({
+    color: look.light,
+    alpha: 0.18 * alpha,
+  });
+  // 光の柱: 外側の淡い光と、まんなかの強い光
+  for (const [top, width, a] of [
+    [0.3, 1, 0.5],
+    [0.08, 0.4, 0.7],
+  ]) {
+    g.poly(beamPoints(x, y, rx * top, rx * width, ry * width)).fill({
+      fill: beamFill(),
+      alpha: a * alpha,
+    });
+  }
+  // きらめき: 都市の中から、ゆっくり昇って消える（2.6秒で昇る）
+  for (let i = 0; i < 26; i++) {
+    const k = (nowMs / 2600 + hash(i, 6)) % 1;
+    const sx = x + (hash(i, 7) * 2 - 1) * rx * 0.85;
+    const sy = y + (hash(i, 8) * 2 - 1) * ry * 0.6 - k * s * 6;
+    sparkle(g, sx, sy, s * 0.3 * Math.sin(Math.PI * k));
+  }
+  g.fill({ color: look.sparkle, alpha: 0.95 * alpha });
+}
+
+// 介入の種類ごとの演出
+const DRAW = { rain: drawRain, inspiration: drawInspiration };
 
 // 起きてすぐの介入の演出を、すべて描き直す（acts は interventions.js の recentActs）
 export function drawEffects(g, view, acts, nowMs) {
   g.clear();
   for (const act of acts) {
+    const draw = DRAW[act.type];
+    if (!draw) continue; // 演出のない種類
     const age = nowMs - act.t;
-    if (act.type === "rain") drawRain(g, view, act, age, nowMs);
+    const alpha = fadeInOut(age, CONFIG.interventions.shownMs);
+    draw(g, screenArea(view, act), { alpha, age, nowMs });
   }
 }

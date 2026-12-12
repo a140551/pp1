@@ -3,16 +3,16 @@
 // 知らせの文と目印の動きは、現実の時刻（main.js が Date から取る）で決める
 import { CONFIG } from "./config.js";
 import { drawPanelBg, fadeInOut, hudScale, makeText, setText } from "./draw.js";
-import { INTERVENTIONS } from "./interventions.js";
+import { INTERVENTIONS, TARGETS, placeFor } from "./interventions.js";
 
 const TYPES = CONFIG.interventions.types;
 const UI = CONFIG.ui;
 const PADDING = 8; // ボタンの並びの枠の内側の余白
 
 // ボタンの絵（中心が (0, 0)、大きさ s）
-function drawIcon(g, type, s, color) {
-  if (type === "rain") {
-    // 雲と雨の筋
+const ICONS = {
+  // 雲と雨の筋
+  rain(g, s, color) {
     g.circle(-s * 0.22, -s * 0.12, s * 0.24).fill(color);
     g.circle(s * 0.1, -s * 0.24, s * 0.3).fill(color);
     g.circle(s * 0.36, -s * 0.08, s * 0.2).fill(color);
@@ -21,8 +21,28 @@ function drawIcon(g, type, s, color) {
       g.moveTo(s * dx, s * 0.2).lineTo(s * (dx - 0.1), s * 0.48);
     }
     g.stroke({ width: Math.max(1.5, s * 0.09), color, cap: "round" });
-  }
-}
+  },
+  // 電球と、まわりに出る光
+  inspiration(g, s, color) {
+    const cy = -s * 0.08; // 電球の玉のまんなか
+    g.circle(0, cy, s * 0.27).fill(color);
+    // 玉から口金へ細くなる首と、口金
+    g.poly([
+      { x: -s * 0.15, y: s * 0.1 },
+      { x: s * 0.15, y: s * 0.1 },
+      { x: s * 0.1, y: s * 0.28 },
+      { x: -s * 0.1, y: s * 0.28 },
+    ]).fill(color);
+    g.roundRect(-s * 0.11, s * 0.32, s * 0.22, s * 0.12, s * 0.04).fill(color);
+    // 玉のまわりの光（上半分に5本）
+    for (const deg of [-160, -125, -90, -55, -20]) {
+      const dx = Math.cos((deg * Math.PI) / 180) * s;
+      const dy = Math.sin((deg * Math.PI) / 180) * s;
+      g.moveTo(dx * 0.4, cy + dy * 0.4).lineTo(dx * 0.55, cy + dy * 0.55);
+    }
+    g.stroke({ width: Math.max(1.5, s * 0.08), color, cap: "round" });
+  },
+};
 
 // ボタンを並べて舞台に置く。world は画面の位置と地図の位置を直す関数
 // （toMap・toScreen）を持つ。act(type, u, v) は介入を起こし、{ ok, message } を返す。
@@ -51,8 +71,7 @@ export function createUi(app, { world, act }) {
   let messageAt = -Infinity; // 知らせを出した現実の時刻（null なら次のフレームから）
 
   const buttons = INTERVENTIONS.map((type) => {
-    const { name, blessing } = TYPES[type];
-    const color = blessing ? UI.blessing : UI.disaster;
+    const { name, color } = TYPES[type];
     const button = new PIXI.Container();
     const bg = new PIXI.Graphics();
     const icon = new PIXI.Graphics();
@@ -60,7 +79,7 @@ export function createUi(app, { world, act }) {
     label.text = name;
     label.anchor.set(0, 0.5);
     const h = UI.buttonHeight;
-    drawIcon(icon, type, h * 0.5, color);
+    ICONS[type](icon, h * 0.5, color);
     icon.position.set(h * 0.55, h / 2);
     label.position.set(h, h / 2);
     button.addChild(bg, icon, label);
@@ -81,12 +100,18 @@ export function createUi(app, { world, act }) {
       drawButtons();
     });
     bar.addChild(button);
-    return { type, color, button, bg };
+    return { type, color, button, bg, label };
   });
+  // ボタンの幅: いちばん長い名前が入る幅（UI.buttonWidth より狭くはしない）
+  const buttonWidth = Math.max(
+    UI.buttonWidth,
+    ...buttons.map(({ label }) => UI.buttonHeight + label.width + 14),
+  );
 
   // ボタンの地と縁（選んでいるボタンは明るく、縁を太くする）
   function drawButtons() {
-    const { buttonWidth: w, buttonHeight: h } = UI;
+    const { buttonHeight: h } = UI;
+    const w = buttonWidth;
     for (const { type, color, bg } of buttons) {
       const on = selected === type;
       const over = hovered === type;
@@ -133,7 +158,7 @@ export function createUi(app, { world, act }) {
     if (!selected || onBar(point)) return;
     const place = world.toMap(point.x, point.y);
     if (!place) {
-      say("大地の上をクリックしてください", false);
+      say(TARGETS[TYPES[selected].target].miss, false);
       return;
     }
     const result = act(selected, place.u, place.v);
@@ -145,7 +170,8 @@ export function createUi(app, { world, act }) {
   });
 
   function layout() {
-    const { buttonWidth: w, buttonHeight: h, gap } = UI;
+    const { buttonHeight: h, gap } = UI;
+    const w = buttonWidth;
     const { margin } = CONFIG.hud;
     const screen = app.screen;
     buttons.forEach(({ button }, i) => {
@@ -164,17 +190,18 @@ export function createUi(app, { world, act }) {
     hint.position.set(screen.width / 2, bar.y - 8);
   }
 
-  // 場所の目印: 選んでいる介入が起きる範囲を、ポインターの所に描く（ゆっくり明滅する）
-  function drawMarker(nowMs) {
+  // 場所の目印: 今クリックしたら選んでいる介入が起きる範囲を描く（ゆっくり明滅する）。
+  // 人が住む所で起きる介入は、その所を囲む。era は今の時代
+  function drawMarker(nowMs, era) {
     marker.clear();
     if (!selected || !pointer || onBar(pointer)) return;
-    const place = world.toMap(pointer.x, pointer.y);
+    const point = world.toMap(pointer.x, pointer.y);
+    const place = point && placeFor(selected, point.u, point.v, era);
     if (!place) return;
-    const { area, blessing } = TYPES[selected];
-    const color = blessing ? UI.blessing : UI.disaster;
+    const { color } = TYPES[selected];
     const center = world.toScreen(place.u, place.v);
-    const side = world.toScreen(place.u + area.u, place.v);
-    const front = world.toScreen(place.u, place.v + area.v);
+    const side = world.toScreen(place.u + place.rx, place.v);
+    const front = world.toScreen(place.u, place.v + place.ry);
     const pulse = 0.75 + 0.25 * Math.sin(nowMs / 250);
     marker
       .ellipse(center.x, center.y, side.x - center.x, front.y - center.y)
@@ -182,22 +209,22 @@ export function createUi(app, { world, act }) {
       .stroke({ width: 2, color, alpha: 0.85 * pulse });
   }
 
-  // 毎フレーム: 案内・知らせ・目印を、現実の時刻 nowMs に合わせる
-  function update(nowMs) {
+  // 毎フレーム: 案内・知らせ・目印を、現実の時刻 nowMs と今の文明 civ に合わせる
+  function update(nowMs, civ) {
     if (messageAt === null) messageAt = nowMs;
     message.alpha = fadeInOut(nowMs - messageAt, UI.messageMs);
     message.visible = message.alpha > 0;
     hint.visible = Boolean(selected);
     if (selected) {
-      const { name } = TYPES[selected];
+      const { name, target } = TYPES[selected];
       setText(
         hint,
-        `${name}：大地をクリックして場所を選ぶ（ボタンをもう一度押すとやめる）`,
+        `${name}：${TARGETS[target].hint}（ボタンをもう一度押すとやめる）`,
       );
     }
     const above = hint.visible ? hint.height + 6 : 0;
     message.position.set(app.screen.width / 2, hint.y - above);
-    drawMarker(nowMs);
+    drawMarker(nowMs, civ.current.era);
     app.stage.cursor = selected ? "crosshair" : "default";
   }
 

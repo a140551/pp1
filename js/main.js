@@ -60,7 +60,7 @@ async function main() {
     const civ = civilizationAt(worldYear, civEffects(acts));
     world.update({ nowMs, worldYear, civ, acts });
     hud.update({ now, nowMs, worldYear, rate, civ });
-    ui.update(nowMs);
+    ui.update(nowMs, civ);
     // 上の表示が下に伸びたら、並べ直して地平線を下げる
     // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）
     if (hud.bottom() > hudBottom) layout();
