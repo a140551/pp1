@@ -1,5 +1,5 @@
-// 評判と宗教: 介入の記録から、神の評判・宗教の誕生・神殿が建つ時・人々が神を恐れているあいだを
-// 計算する（描かずに計算だけ）。
+// 評判と宗教: 介入の記録から、神の評判・宗教の誕生・神殿が建つ時・人々が神を恐れているあいだを、
+// 人口と評判から信者の数を計算する（描かずに計算だけ）。
 // 評判 ＝ 各介入の評判の値 × 減り方 の合計（−100〜+100 に収める）。
 // 減り方: 介入から世界年で50年たつと半分になる（人々は少しずつ忘れる）。
 // −100〜+100 には介入のたびに収め、はみ出した分は残さない（端にいても、次の介入で必ず動くように）
@@ -116,6 +116,14 @@ export function templeYears(acts, periods) {
   return years;
 }
 
+// 信者の数 ＝ 人口 × 評判 ÷ 100（宗教があるときだけ。評判が 0 以下なら 0人）。
+// population は今の人口、faith は faithAt の結果。人口と評判から毎回計算する
+export function believersOf(population, faith) {
+  if (!faith.religion) return 0;
+  const share = Math.min(1, Math.max(0, faith.reputation / FAITH.limit));
+  return Math.round(population * share);
+}
+
 // 評判の段階: "good"（善い神。+40 以上）・"bad"（悪い神。−40 以下）・"calm"（どちらでもない）
 export function moodOf(reputation) {
   if (reputation >= FAITH.good) return "good";
@@ -132,6 +140,13 @@ export function formatReputation(reputation) {
   const n = Math.trunc(reputation);
   const number = n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
   return `${number}　${MOOD_NAMES[moodOf(reputation)]}`;
+}
+
+// 例: 信者 1,234人（人口の 45%） ／ 信者 0人
+export function formatBelievers(believers, population) {
+  const count = `信者 ${believers.toLocaleString("ja-JP")}人`;
+  if (believers === 0 || population <= 0) return count;
+  return `${count}（人口の ${Math.round((believers / population) * 100)}%）`;
 }
 
 // 例: 宗教は 人類誕生から 35年に生まれた ／ 宗教はまだない（評判が +40 に届くと生まれる）。

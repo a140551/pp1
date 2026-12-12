@@ -12,7 +12,13 @@ import {
   formatDayOfYear,
 } from "./clock.js";
 import { formatCivStats, formatNextEra } from "./civ.js";
-import { formatReligion, formatReputation, moodOf } from "./faith.js";
+import {
+  believersOf,
+  formatBelievers,
+  formatReligion,
+  formatReputation,
+  moodOf,
+} from "./faith.js";
 import {
   makeText,
   setText,
@@ -42,7 +48,7 @@ export function createHud(app, records) {
   worldPanel.addChild(worldCaption, yearText, dayText);
   app.stage.addChild(worldPanel);
 
-  // 左上（この世界の時間の下）: 神の評判（評判の値・悪い神〜善い神のメーター・宗教）
+  // 左上（この世界の時間の下）: 神の評判（評判の値・悪い神〜善い神のメーター・宗教・信者の数）
   const faithPanel = new PIXI.Container();
   const faithBg = new PIXI.Graphics();
   const faithCaption = makeText({ fontSize: 14, fill: CONFIG.color.subText });
@@ -51,12 +57,13 @@ export function createHud(app, records) {
   const badLabel = makeText({ fontSize: 11, fill: CONFIG.color.subText });
   const goodLabel = makeText({ fontSize: 11, fill: CONFIG.color.subText });
   const religionText = makeText({ fontSize: 13 });
+  const believersText = makeText({ fontSize: 13 });
   faithCaption.text = "神の評判";
   badLabel.text = "悪い神";
   goodLabel.text = "善い神";
   goodLabel.anchor.set(1, 0);
   faithPanel.addChild(faithBg, faithCaption, reputationText, meter);
-  faithPanel.addChild(badLabel, goodLabel, religionText);
+  faithPanel.addChild(badLabel, goodLabel, religionText, believersText);
   app.stage.addChild(faithPanel);
   let meterWidth = 0;
   let meterDrawn = null; // 描いてあるメーターの「評判・幅」
@@ -143,13 +150,18 @@ export function createHud(app, records) {
       least + padding * 2,
       reputationText.x + reputationText.width + padding,
       religionText.width + padding * 2,
+      believersText.width + padding * 2,
     );
     meterWidth = width - padding * 2;
     meter.position.set(padding, faithCaption.y + faithCaption.height + 10);
     badLabel.position.set(padding, meter.y + 13);
     goodLabel.position.set(width - padding, meter.y + 13);
     religionText.position.set(padding, badLabel.y + badLabel.height + 4);
-    const height = religionText.y + religionText.height + padding * 0.8;
+    believersText.position.set(
+      padding,
+      religionText.y + religionText.height + 2,
+    );
+    const height = believersText.y + believersText.height + padding * 0.8;
     drawPanelBg(faithBg, width, height);
     meterDrawn = null;
     return { width, height };
@@ -384,6 +396,13 @@ export function createHud(app, records) {
       let fill = faith.religion ? text : subText;
       if (moodOf(faith.reputation) === "bad") fill = CONFIG.faith.colors.bad;
       religionText.style.fill = fill;
+      changes.push(true);
+    }
+    // 信者の数の行（信者がいないときは、うすい色で書く）
+    const believers = believersOf(civ.population, faith);
+    if (setText(believersText, formatBelievers(believers, civ.population))) {
+      const { text, subText } = CONFIG.color;
+      believersText.style.fill = believers > 0 ? text : subText;
       changes.push(true);
     }
     if (setText(ringLabel, season.name)) ringLabel.style.fill = season.color;
