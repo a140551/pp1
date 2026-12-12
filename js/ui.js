@@ -95,6 +95,7 @@ export function createUi(app, { world, act, changeRate }) {
     fontSize: 15,
     fontWeight: "bold",
     stroke: outline,
+    align: "center", // 2行になったとき（神殿が建ったときなど）も、まんなかにそろえる
   });
   hint.anchor.set(0.5, 1);
   message.anchor.set(0.5, 1);

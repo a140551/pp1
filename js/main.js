@@ -52,15 +52,16 @@ async function main() {
     layoutDebugBadge(hudBottom);
   }
 
-  // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、
-  // 速さの記録から世界年を、世界年と介入の記録から文明と神の評判を計算して、表示を更新する
+  // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、速さの記録から世界年を、
+  // 世界年と介入の記録から文明・神の評判・神殿を計算して、表示を更新する
   function update() {
     const now = getNow();
     const nowMs = now.getTime();
     const worldYear = worldYearAt(nowMs, records.speeds);
     const rate = rateAt(nowMs, records.speeds);
     const acts = allActs(records.interventions); // 記録した介入と、雨が続いて起きた洪水
-    const civ = civilizationAt(worldYear, civEffects(acts));
+    const effects = civEffects(acts); // 介入と、それで建った神殿の、文明への影響
+    const civ = civilizationAt(worldYear, effects);
     const faith = faithAt(worldYear, acts);
     // 宗教が生まれたら、その時刻と世界年を記録する（年表に出すため）
     if (faith.religion && !records.religion) {
@@ -68,7 +69,15 @@ async function main() {
     }
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
     sky.update(faith.reputation);
-    world.update({ nowMs, worldYear, civ, acts, ruins });
+    world.update({
+      nowMs,
+      worldYear,
+      civ,
+      acts,
+      ruins,
+      faith,
+      templeYears: effects.temples,
+    });
     hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size, faith });
     ui.update(nowMs, civ, rate);
     // 上の表示が下に伸びたら、並べ直して地平線を下げる

@@ -14,8 +14,8 @@ const CITY = 2;
 const INDUSTRY = 3;
 
 // 奥へ向かう向き（右上）。横の面と屋根は、奥行きの長さだけこの向きにのばす
-const SIDE_X = 0.75;
-const SIDE_Y = -0.42;
+export const SIDE_X = 0.75;
+export const SIDE_Y = -0.42;
 
 const darker = (color, t) => mixColor(color, 0x000000, t);
 const lighter = (color, t) => mixColor(color, 0xffffff, t);
@@ -31,12 +31,12 @@ export function hash(...values) {
 }
 
 // 雪をかぶせる（雪の量 snow が多いほど白い）
-function snowOn(g, points, snow) {
+export function snowOn(g, points, snow) {
   if (snow > 0.05) g.poly(points).fill({ color: P.snow, alpha: snow });
 }
 
 // 箱（正面・横・上の3つの面）。x0 は正面の左端、y は足もと、d は奥行き
-function box(g, { x0, y, w, d, h, front, side, top, snow }) {
+export function box(g, { x0, y, w, d, h, front, side, top, snow }) {
   const sx = d * SIDE_X;
   const sy = d * SIDE_Y;
   g.rect(x0, y - h, w, h).fill(front);

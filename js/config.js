@@ -136,6 +136,20 @@ export const CONFIG = {
     // 空にのせる色と、評判が ±100 のときの濃さ（評判の大きさに合わせて薄くする）。
     // 善い神なら地平線から暖かい光、悪い神なら上から暗くする
     sky: { good: 0xffd98a, goodAlpha: 0.55, bad: 0x16050f, badAlpha: 0.6 },
+    // 神殿（宗教があり、評判が +40 以上のとき、人が住む都市ごとに1つ建つ）。
+    // score は建つたびに上がる時代スコア、lot は村や都市で神殿を建てる区画（中心に近い順の番号。
+    // 4 は中心の左）。工業の時代からの大聖堂は、高い建物に隠れないよう町の手前
+    // （中心から、奥行きの広がりの front 倍だけ手前）に建てる。
+    // glowMs は善い神のあいだの光が1回明滅する長さ（現実のミリ秒）、
+    // glow はまわりの光、light は戸口や窓からもれる光の色
+    temple: {
+      score: 1,
+      lot: 4,
+      front: 1.1,
+      glowMs: 4000,
+      glow: 0xffd98a,
+      light: 0xfff1c2,
+    },
   },
   // 速さのスライダー。位置 p（0〜1）と倍率は、倍率 ＝ maxRate の p 乗で対応させる
   speed: {
@@ -298,6 +312,14 @@ export const CONFIG = {
       mud: 0x5a4a38, // 水に流された跡の泥
       wreck: 0x7a6650, // 壊れて残った壁や柱
       snow: 0xf4f7fb, // 屋根に積もる雪
+      // 神殿
+      shrine: 0xc4533a, // 祠の壁と鳥居（朱色）
+      shrineRoof: 0x4a3b33, // 祠の屋根
+      shrineBase: 0x9a958b, // 祠の石の台
+      sandstone: 0xd8c49c, // 石の神殿
+      cathedral: 0xd0c8b6, // 大聖堂の石
+      slate: 0x4a525e, // 大聖堂の屋根
+      spire: 0x5f8c80, // 尖塔（青銅）
     },
     // 人: 数 ＝ perLog × ln(人口 ÷ base) を min〜max に収める（人口が多いほど増える）
     people: {
