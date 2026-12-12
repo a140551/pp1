@@ -45,12 +45,11 @@ export function setText(textObj, value) {
   return true;
 }
 
-// 半透明の角丸の枠
-export function drawPanelBg(g, width, height) {
-  const { radius, panelAlpha } = CONFIG.hud;
+// 半透明の角丸の枠（alpha は枠の濃さ）
+export function drawPanelBg(g, width, height, alpha = CONFIG.hud.panelAlpha) {
   g.clear()
-    .roundRect(0, 0, width, height, radius)
-    .fill({ color: CONFIG.color.panel, alpha: panelAlpha });
+    .roundRect(0, 0, width, height, CONFIG.hud.radius)
+    .fill({ color: CONFIG.color.panel, alpha });
 }
 
 // 円弧を1本描く（中心は (0, 0)）

@@ -3,7 +3,7 @@
 // ・時刻は毎フレーム Date から取る（フレーム数を足し上げて時間を進めない）
 // ・世界年は「速さの記録」と今の時刻から、文明は世界年と「介入の記録」から、毎フレーム計算し直す
 import { CONFIG } from "./config.js";
-import { openRecords } from "./store.js";
+import { addSpeed, openRecords } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
 import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
@@ -31,10 +31,12 @@ async function main() {
   const layoutSky = createSky(app);
   const world = createWorld(app);
   const hud = createHud(app, records);
-  // 下のボタン: 選んだ介入を、大地をクリックした場所で、その時の現実の時刻に起こす
+  // 下の枠: 選んだ介入を、大地をクリックした場所で、その時の現実の時刻に起こす。
+  // 速さのスライダーで変えた倍率は、変えた現実の時刻 t とともに速さの記録に足す
   const ui = createUi(app, {
     world,
     act: (type, u, v) => intervene(records, type, u, v, getNow().getTime()),
+    changeRate: (rate, t) => addSpeed(records, { t, rate }),
   });
   const layoutDebugBadge = createDebugBadge(app); // 確認用（release の前に外す）
 
@@ -61,7 +63,7 @@ async function main() {
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
     world.update({ nowMs, worldYear, civ, acts, ruins });
     hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size });
-    ui.update(nowMs, civ);
+    ui.update(nowMs, civ, rate);
     // 上の表示が下に伸びたら、並べ直して地平線を下げる
     // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）
     if (hud.bottom() > hudBottom) layout();

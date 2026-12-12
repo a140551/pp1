@@ -1,4 +1,5 @@
-// 画面の下のボタン: 介入の種類を選び、大地をクリックした場所で介入を起こす。
+// 画面の下の枠: 上の段に速さのスライダー（slider.js）、下の段に介入のボタン。
+// 介入は、種類を選び、大地をクリックした場所で起こす。
 // ボタン・案内・知らせの文・場所の目印も、すべて PixiJS で描く。
 // 知らせの文と目印の動きは、現実の時刻（main.js が Date から取る）で決める
 import { CONFIG } from "./config.js";
@@ -9,10 +10,11 @@ import {
   outlineOf,
   placeFor,
 } from "./interventions.js";
+import { createSlider } from "./slider.js";
 
 const TYPES = CONFIG.interventions.types;
 const UI = CONFIG.ui;
-const PADDING = 8; // ボタンの並びの枠の内側の余白
+const PADDING = 8; // 下の枠の内側の余白
 
 // 炎の形（先が上を向いたしずく形）。大きさを k 倍にして、下へ dy ずらす
 function flame(g, s, k, dy) {
@@ -76,10 +78,11 @@ const ICONS = {
   },
 };
 
-// ボタンを並べて舞台に置く。world は画面の位置と地図の位置を直す関数
+// 下の枠を作って舞台に置く。world は画面の位置と地図の位置を直す関数
 // （toMap・toScreen）を持つ。act(type, u, v) は介入を起こし、{ ok, message } を返す。
+// changeRate(rate, t) は「現実の時刻 t から、倍率 rate で進む」速さの記録を足す。
 // 戻り値は { layout, update }
-export function createUi(app, { world, act }) {
+export function createUi(app, { world, act, changeRate }) {
   const marker = new PIXI.Graphics(); // 場所の目印（ポインターの所）
   const bar = new PIXI.Container();
   const barBg = new PIXI.Graphics();
@@ -100,7 +103,12 @@ export function createUi(app, { world, act }) {
   let selected = null; // 選んでいる介入の種類
   let hovered = null; // ポインターが乗っているボタン
   let pointer = null; // 最後のポインターの位置
+  let pressedOnBar = false; // 押し始めた所が、下の枠の上だったか
   let messageAt = -Infinity; // 知らせを出した現実の時刻（null なら次のフレームから）
+
+  // 速さのスライダー（左端よりさらに左へ動かそうとしたときは、知らせの文を出す）
+  const slider = createSlider({ changeRate, warn: (text) => say(text, false) });
+  bar.addChild(slider.view);
 
   const buttons = INTERVENTIONS.map((type) => {
     const { name, color } = TYPES[type];
@@ -161,7 +169,7 @@ export function createUi(app, { world, act }) {
     }
   }
 
-  // ポインターの位置が、ボタンの並びの枠の上か
+  // ポインターの位置が、下の枠の上か
   function onBar({ x, y }) {
     return (
       x >= bar.x &&
@@ -178,16 +186,20 @@ export function createUi(app, { world, act }) {
     messageAt = null;
   }
 
-  // 大地をクリックしたら、選んでいる介入をその場所で起こす
+  // 大地をクリックしたら、選んでいる介入をその場所で起こす。
+  // 下の枠で押し始めたとき（スライダーを動かして、大地の上で離したときなど）は起こさない
   app.stage.eventMode = "static";
   app.stage.hitArea = app.screen;
   app.stage.on("pointermove", (event) => {
     pointer = { x: event.global.x, y: event.global.y };
   });
+  app.stage.on("pointerdown", (event) => {
+    pressedOnBar = onBar(event.global);
+  });
   app.stage.on("pointertap", (event) => {
     const point = { x: event.global.x, y: event.global.y };
     pointer = point;
-    if (!selected || onBar(point)) return;
+    if (!selected || pressedOnBar || onBar(point)) return;
     const place = world.toMap(point.x, point.y);
     if (!place) {
       say(TARGETS[TYPES[selected].target].miss, false);
@@ -202,18 +214,26 @@ export function createUi(app, { world, act }) {
   });
 
   function layout() {
-    const { buttonHeight: h, gap } = UI;
+    const { buttonHeight: h, gap, rowGap } = UI;
     const w = buttonWidth;
     const { margin } = CONFIG.hud;
     const screen = app.screen;
+    // 上の段にスライダー、下の段にボタン（スライダーの幅は、ボタンの並びの幅にそろえる）
+    const rowWidth = buttons.length * w + (buttons.length - 1) * gap;
+    slider.view.position.set(PADDING + 4, PADDING + 4);
+    const buttonsTop = slider.view.y + slider.layout(rowWidth - 8) + rowGap;
     buttons.forEach(({ button }, i) => {
-      button.position.set(PADDING + i * (w + gap), PADDING);
+      button.position.set(PADDING + i * (w + gap), buttonsTop);
     });
-    const width = PADDING * 2 + buttons.length * w + (buttons.length - 1) * gap;
-    const height = PADDING * 2 + h;
-    drawPanelBg(barBg, width, height);
+    const width = PADDING * 2 + rowWidth;
+    const height = buttonsTop + h + PADDING;
+    drawPanelBg(barBg, width, height, UI.panelAlpha);
     drawButtons();
-    const scale = hudScale(screen.width);
+    // 狭い画面では小さくする（画面の幅に収まるように）
+    const scale = Math.min(
+      hudScale(screen.width),
+      (screen.width - margin) / width,
+    );
     for (const item of [bar, hint, message]) item.scale.set(scale);
     bar.position.set(
       (screen.width - width * scale) / 2,
@@ -240,8 +260,10 @@ export function createUi(app, { world, act }) {
       .stroke({ width: 2, color, alpha: 0.85 * pulse });
   }
 
-  // 毎フレーム: 案内・知らせ・目印を、現実の時刻 nowMs と今の文明 civ に合わせる
-  function update(nowMs, civ) {
+  // 毎フレーム: スライダー・案内・知らせ・目印を、現実の時刻 nowMs と、
+  // 速さの記録どおりの今の倍率 rate と、今の文明 civ に合わせる
+  function update(nowMs, civ, rate) {
+    slider.update(nowMs, rate);
     if (messageAt === null) messageAt = nowMs;
     message.alpha = fadeInOut(nowMs - messageAt, UI.messageMs);
     message.visible = message.alpha > 0;
