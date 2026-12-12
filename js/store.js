@@ -47,6 +47,12 @@ export function openRecords(nowMs) {
   return records;
 }
 
+// 速さを1件（「現実の時刻 t から、倍率 rate で進む」）、記録に足して保存する
+export function addSpeed(records, speed) {
+  records.speeds.push(speed);
+  saveRecords(records);
+}
+
 // 介入を1件、記録に足して保存する
 export function addIntervention(records, intervention) {
   records.interventions.push(intervention);
