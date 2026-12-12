@@ -1,4 +1,5 @@
 // 年表の枠: 画面の真ん中に開き、出来事を新しい順に並べる（すべて PixiJS で描く）。
+// 開いたときに「留守の間に起きたこと」（閉じていたあいだの時代の変わり目）を出すのにも使う。
 // 1行に、印・世界年・現実の日時・出来事を並べる。枠の外か「閉じる」を押すと閉じる。
 // 行が多いときは、ホイールか、指でなぞってスクロールする。
 // 開いているあいだは、押したことが大地（介入）まで届かないようにする
@@ -12,7 +13,7 @@ const DOT = 4.5; // 印の丸の半径
 const BAR = 4; // スクロールの棒の幅
 
 // 年表の枠を作って舞台に置く（はじめは閉じている）。
-// 戻り値は { layout, update, open, close, isOpen }
+// 戻り値は { layout, update, open, showAway, close, isOpen }
 export function createTimeline(app) {
   const root = new PIXI.Container();
   root.visible = false;
@@ -25,9 +26,13 @@ export function createTimeline(app) {
   panel.cursor = "default";
   const bg = new PIXI.Graphics();
   const title = makeText({ fontSize: 20, fontWeight: "bold" });
-  title.text = "年表";
-  const note = makeText({ fontSize: 13, fill: CONFIG.color.subText });
-  note.text = "新しい出来事が上";
+  // 見出しの下の説明の文（幅に収まらなければ折り返す）
+  const note = makeText({
+    fontSize: 13,
+    fill: CONFIG.color.subText,
+    wordWrap: true,
+    breakWords: true,
+  });
   const closeButton = createButton("閉じる", close);
   const heads = ["世界年", "現実の日時", "出来事"].map((name) => {
     const head = makeText({ fontSize: 12, fill: CONFIG.color.subText });
@@ -51,6 +56,7 @@ export function createTimeline(app) {
   }
   backdrop.on("pointertap", close);
 
+  let mode = "timeline"; // timeline（年表）か away（留守の間に起きたこと）
   let rows = []; // { view, dot, year, date, text }
   let shown = ""; // 今並べている出来事（変わったときだけ並べ直す）
   let size = { width: 0, height: 0, listTop: 0, listHeight: 0 };
@@ -165,40 +171,43 @@ export function createTimeline(app) {
     const { margin } = CONFIG.hud;
     const scale = hudScale(screen.width);
     const width = Math.min(TL.width, (screen.width - margin * 2) / scale);
-    const height = Math.min(TL.height, (screen.height - margin * 2) / scale);
+    const most = Math.min(TL.height, (screen.height - margin * 2) / scale);
     backdrop
       .clear()
       .rect(0, 0, screen.width, screen.height)
       .fill({ color: CONFIG.color.panel, alpha: TL.backdropAlpha });
+    title.position.set(PAD, PAD);
+    closeButton.view.position.set(width - PAD - closeButton.width, PAD - 2);
+    const noteWidth = width - PAD * 2;
+    if (note.style.wordWrapWidth !== noteWidth) {
+      note.style.wordWrapWidth = noteWidth;
+    }
+    note.position.set(PAD, title.y + title.height + 4);
+    const headY = note.y + note.height + 10;
+    for (const head of heads) head.y = headY;
+    const listTop = headY + heads[0].height + 6;
+    list.x = PAD;
+    arrange(width - PAD * 2 - BAR - 6);
+    // 枠の高さ: 行が少なければ縮め、多ければ上限で止めて、スクロールで見せる
+    const height = Math.min(most, listTop + contentHeight + PAD);
+    const listHeight = Math.max(40, height - listTop - PAD);
+    size = { width, height, listTop, listHeight };
+    mask
+      .clear()
+      .rect(PAD, listTop, width - PAD * 2, listHeight)
+      .fill(0xffffff);
+    drawPanelBg(bg, width, height, TL.panelAlpha);
     panel.scale.set(scale);
     panel.position.set(
       (screen.width - width * scale) / 2,
       (screen.height - height * scale) / 2,
     );
-    drawPanelBg(bg, width, height, TL.panelAlpha);
-    title.position.set(PAD, PAD);
-    note.position.set(
-      title.x + title.width + 12,
-      title.y + title.height - note.height - 2,
-    );
-    closeButton.view.position.set(width - PAD - closeButton.width, PAD - 2);
-    const headY = title.y + title.height + 12;
-    for (const head of heads) head.y = headY;
-    const listTop = headY + heads[0].height + 6;
-    const listHeight = Math.max(40, height - listTop - PAD);
-    size = { width, height, listTop, listHeight };
-    list.x = PAD;
-    mask
-      .clear()
-      .rect(PAD, listTop, width - PAD * 2, listHeight)
-      .fill(0xffffff);
-    arrange(width - PAD * 2 - BAR - 6);
     scrollTo(scroll);
   }
 
-  // 毎フレーム: 開いているときだけ、出来事を求めて（getEvents）、変わっていたら並べ直す
+  // 毎フレーム: 年表を開いているときだけ、出来事を求めて（getEvents）、変わっていたら並べ直す
   function update(getEvents) {
-    if (!root.visible) return;
+    if (!root.visible || mode !== "timeline") return;
     const events = getEvents();
     const key = events.map((e) => `${e.t}|${e.text}`).join("\n");
     if (key === shown) return;
@@ -207,10 +216,26 @@ export function createTimeline(app) {
     layout();
   }
 
+  // 年表を開く
   function open() {
+    mode = "timeline";
+    title.text = "年表";
+    note.text = "新しい出来事が上";
     root.visible = true;
     scroll = 0;
     shown = ""; // 次のフレームで並べ直す
+  }
+
+  // 留守の間に起きたこと（history.js の awayAt の結果）を出す。並べるのは開いたときの1回だけ
+  function showAway(away) {
+    mode = "away";
+    title.text = "留守の間に起きたこと";
+    note.text = away.note;
+    root.visible = true;
+    scroll = 0;
+    shown = "";
+    build(away.events);
+    layout();
   }
 
   function close() {
@@ -218,5 +243,5 @@ export function createTimeline(app) {
     drag = null;
   }
 
-  return { layout, update, open, close, isOpen: () => root.visible };
+  return { layout, update, open, showAway, close, isOpen: () => root.visible };
 }

@@ -1,7 +1,13 @@
 // 年表: 時代の変わり目・介入・宗教の誕生を、世界年と現実の日時とともに集める（描かずに計算だけ）。
-// どれも記録と今の時刻から毎回求め直す（年表の中身を別に保存しない）
+// どれも記録と今の時刻から毎回求め直す（年表の中身を別に保存しない）。
+// 「留守の間に起きたこと」（閉じていたあいだの時代の変わり目）も、ここで求める
 import { CONFIG } from "./config.js";
-import { realTimeAtWorldYear } from "./clock.js";
+import {
+  formatDateTime,
+  formatDuration,
+  realTimeAtWorldYear,
+  worldYearAt,
+} from "./clock.js";
 
 const TYPES = CONFIG.interventions.types;
 
@@ -71,4 +77,20 @@ export function historyAt({
         b.index - a.index,
     )
     .map(({ event }) => event);
+}
+
+// 留守の間に起きたこと: 前に見ていた現実の時刻 from から、今 nowMs までに変わった時代（起きた順）。
+// 時代が変わっていなければ（はじめて開いたときも）null。
+// 戻り値は { from, events, note }（note は「前に見ていたのは…」の文）
+export function awayAt({ from, nowMs, speeds, periods }) {
+  if (!(from < nowMs)) return null;
+  const events = eraEvents(periods, nowMs, speeds).filter(
+    (event) => event.t > from && event.t <= nowMs,
+  );
+  if (events.length === 0) return null;
+  const real = formatDuration(nowMs - from);
+  const years = worldYearAt(nowMs, speeds) - worldYearAt(from, speeds);
+  const seen = formatDateTime(new Date(from));
+  const note = `前に見ていたのは ${seen}。それから 現実の ${real}（この世界で ${years.toFixed(1)}年）がたった`;
+  return { from, events, note };
 }

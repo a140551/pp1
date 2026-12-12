@@ -4,13 +4,13 @@
 // ・世界年は「速さの記録」と今の時刻から、文明は世界年と「介入の記録」から、
 //   神の力は「最初に開いた時刻と介入の記録」と今の時刻から、毎フレーム計算し直す
 import { CONFIG } from "./config.js";
-import { addSpeed, openRecords, setReligion } from "./store.js";
+import { addSpeed, openRecords, setLastSeen, setReligion } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
 import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
 import { faithAt } from "./faith.js";
 import { powerAt } from "./power.js";
-import { historyAt } from "./history.js";
+import { awayAt, historyAt } from "./history.js";
 import { createSky } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
@@ -21,6 +21,9 @@ import { createDebugBadge } from "./debug.js"; // 確認用（release の前に�
 async function main() {
   // ページを開いたら、まず記録（速さと介入）を読む（なければ作る）
   const records = openRecords(getNow().getTime());
+  // 前に見ていた現実の時刻（はじめて開いたときは、ない）。「留守の間に起きたこと」に使う
+  const lastSeen = records.lastSeen;
+  let awayChecked = false;
 
   const app = new PIXI.Application();
   await app.init({
@@ -101,6 +104,22 @@ async function main() {
         religion: faith.religion,
       }),
     );
+    // 開いて最初のフレームで、前に見ていた時刻から今までに時代が変わっていたら、
+    // 「留守の間に起きたこと」を出す
+    if (!awayChecked) {
+      awayChecked = true;
+      const away = awayAt({
+        from: lastSeen,
+        nowMs,
+        speeds: records.speeds,
+        periods: civ.periods,
+      });
+      if (away) timeline.showAway(away);
+    }
+    // 最後に見ていた時刻を、ときどき保存する（閉じたときに保存できなかった場合のため）
+    if (!(nowMs - records.lastSeen < CONFIG.timeline.lastSeenEveryMs)) {
+      setLastSeen(records, nowMs);
+    }
     // 上の表示が下に伸びたら、並べ直して地平線を下げる
     // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）
     if (hud.bottom() > hudBottom) layout();
@@ -110,6 +129,12 @@ async function main() {
   layout();
   app.renderer.on("resize", layout);
   app.ticker.add(update);
+  // ページを閉じるときと裏に回すときにも、最後に見ていた時刻を保存する
+  const keepLastSeen = () => setLastSeen(records, getNow().getTime());
+  window.addEventListener("pagehide", keepLastSeen);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") keepLastSeen();
+  });
 }
 
 main();
