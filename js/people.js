@@ -3,12 +3,12 @@
 // view は画面の中の大地の位置と大きさ（world.js が作る）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
-import { roadPoint, sitesInEra, shareAmong, ROADS } from "./map.js";
+import { roadPoint, sitesInLook, shareAmong, ROADS } from "./map.js";
 import { hash } from "./buildings.js";
 
 const WORLD = CONFIG.world;
 
-// 時代の番号（spec の表の順）
+// 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const HUNTING = 0; // 焚き火のそばに集まる
 const CITY = 2; // 道を行き来する
 
@@ -32,12 +32,12 @@ function drawPerson(g, view, cloth, skin) {
   g.circle(0, -u * 0.235, u * 0.04).fill(skin);
 }
 
-// 時代 era の人を count 人作って、container に置く。戻り値は人の一覧。
-// 人は都市のまわりを行き来する。狩りの時代は焚き火のそばにも集まり、
+// 大地の見た目 era の人を count 人作って、container に置く。戻り値は人の一覧。
+// 人は都市のまわりを行き来する。焚き火と小屋のころは焚き火のそばにも集まり、
 // 道ができると道を行き来する人も出る（橋のある道は使わない）
 export function makePeople(container, view, era, count) {
   const people = [];
-  const sites = sitesInEra(era);
+  const sites = sitesInLook(era);
   const counts = shareAmong(sites, count);
   const roads = era >= CITY ? ROADS.filter((road) => !road.bridge) : [];
   const { clothes, skin } = WORLD.people;

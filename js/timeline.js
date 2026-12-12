@@ -1,19 +1,56 @@
-// 年表の枠: 画面の真ん中に開き、出来事を新しい順に並べる（すべて PixiJS で描く）。
-// 開いたときに「留守の間に起きたこと」（閉じていたあいだの時代の変わり目）を出すのにも使う。
-// 1行に、印・世界年・現実の日時・出来事を並べる。枠の外か「閉じる」を押すと閉じる。
+// 年表の枠: 画面の真ん中に開き、行を並べる（すべて PixiJS で描く）。3つの使い方がある:
+// ・年表（timeline）: 出来事を新しい順に
+// ・技術の一覧（tech）: 時代ごとに、制度の説明と技術を（開いたときは今の時代の見出しを上に見せる）
+// ・留守の間に起きたこと（away）: 開いたときに、閉じていたあいだの時代の変わり目と技術の発明を
+// 1行に、印・世界年・現実の日時・文を並べる。枠の外か「閉じる」を押すと閉じる。
 // 行が多いときは、ホイールか、指でなぞってスクロールする。
 // 開いているあいだは、押したことが大地（介入）まで届かないようにする
 import { CONFIG } from "./config.js";
-import { formatDateTime, formatYearSeason } from "./clock.js";
-import { createButton, drawPanelBg, hudScale, makeText } from "./draw.js";
+import { formatDateTime, formatWorldDate } from "./clock.js";
+import {
+  createButton,
+  drawPanelBg,
+  hudScale,
+  makeText,
+  setText,
+} from "./draw.js";
 
 const TL = CONFIG.timeline;
 const PAD = CONFIG.hud.padding;
 const DOT = 4.5; // 印の丸の半径
 const BAR = 4; // スクロールの棒の幅
 
+// 使い方ごとの、見出しと列の名前
+const MODES = {
+  timeline: {
+    title: "年表",
+    note: "新しい出来事が上",
+    heads: ["世界年", "現実の日時", "出来事"],
+  },
+  tech: {
+    title: "技術と制度",
+    note: "技術を発明すると生産力が上がり、核の技術を発明すると次の時代に進む。次に研究する技術は、介入から生まれた人々の関心で決まる",
+    heads: ["発明", "現実の日時", "技術と制度"],
+  },
+  away: {
+    title: "留守の間に起きたこと",
+    note: "",
+    heads: ["世界年", "現実の日時", "出来事"],
+  },
+};
+
+// 行の中身を文字にする。entry は history.js の出来事（world は世界年、t は現実の時刻）か、
+// 書いてある文字（yearText・dateText）を持つ行（tech.js の techBook）
+function cellsOf(entry) {
+  return {
+    year: entry.yearText ?? formatWorldDate(entry.world),
+    date: entry.dateText ?? formatDateTime(new Date(entry.t)),
+    text: entry.text,
+  };
+}
+
 // 年表の枠を作って舞台に置く（はじめは閉じている）。
-// 戻り値は { layout, update, open, showAway, close, isOpen }
+// 戻り値は { layout, update, open, openTech, showAway, close, isOpen }
 export function createTimeline(app) {
   const root = new PIXI.Container();
   root.visible = false;
@@ -34,11 +71,9 @@ export function createTimeline(app) {
     breakWords: true,
   });
   const closeButton = createButton("閉じる", close);
-  const heads = ["世界年", "現実の日時", "出来事"].map((name) => {
-    const head = makeText({ fontSize: 12, fill: CONFIG.color.subText });
-    head.text = name;
-    return head;
-  });
+  const heads = [0, 1, 2].map(() =>
+    makeText({ fontSize: 12, fill: CONFIG.color.subText }),
+  );
   const list = new PIXI.Container(); // 行を並べる（mask の中だけ見える）
   const mask = new PIXI.Graphics();
   list.mask = mask;
@@ -56,13 +91,14 @@ export function createTimeline(app) {
   }
   backdrop.on("pointertap", close);
 
-  let mode = "timeline"; // timeline（年表）か away（留守の間に起きたこと）
-  let rows = []; // { view, dot, year, date, text }
-  let shown = ""; // 今並べている出来事（変わったときだけ並べ直す）
+  let mode = "timeline";
+  let rows = []; // { view, dot, year, date, text, strong, focus }
+  let shown = null; // 今並べている行の中身（変わったときだけ書き直す）
   let size = { width: 0, height: 0, listTop: 0, listHeight: 0 };
   let contentHeight = 0;
   let scroll = 0; // いちばん上から、どれだけ下へずらしたか
   let drag = null; // 指でなぞっているとき { y, scroll }
+  let focusPending = false; // 次に並べたら、focus の行を上に見せる
 
   // ----- スクロール -----
   function scrollTo(value) {
@@ -107,27 +143,49 @@ export function createTimeline(app) {
   panel.on("pointerupoutside", stopDrag);
 
   // ----- 行 -----
-  // 出来事の行を作り直す（events は history.js の historyAt の結果）
-  function build(events) {
-    for (const row of list.removeChildren()) row.destroy({ children: true });
-    rows = events.map((event) => {
-      const view = new PIXI.Container();
-      const dot = new PIXI.Graphics().circle(0, 0, DOT).fill(event.color);
-      const year = makeText({ fontSize: 14 });
-      year.text = formatYearSeason(event.year);
-      const date = makeText({ fontSize: 13, fill: CONFIG.color.subText });
-      date.text = formatDateTime(new Date(event.t));
-      // 出来事の文は、幅に収まらなければ折り返す（日本語は文字の切れ目で折る）
-      const text = makeText({
-        fontSize: 15,
-        wordWrap: true,
-        breakWords: true,
-      });
-      text.text = event.text;
-      view.addChild(dot, year, date, text);
-      list.addChild(view);
-      return { view, dot, year, date, text };
+  // 1行を作る。strong の行（技術の一覧の、時代の見出し）は、文を太く、印の色で書く
+  function makeRow(entry) {
+    const view = new PIXI.Container();
+    const dot = new PIXI.Graphics();
+    const year = makeText({ fontSize: 14 });
+    const date = makeText({ fontSize: 13, fill: CONFIG.color.subText });
+    // 文は、幅に収まらなければ折り返す（日本語は文字の切れ目で折る）
+    const text = makeText({
+      fontSize: entry.strong ? 17 : 15,
+      fontWeight: entry.strong ? "bold" : "normal",
+      wordWrap: true,
+      breakWords: true,
     });
+    view.addChild(dot, year, date, text);
+    list.addChild(view);
+    return { view, dot, year, date, text, strong: Boolean(entry.strong) };
+  }
+
+  // 行の中身を entries に合わせる。行の数と形が同じなら文字だけを書き換え、
+  // 違えば作り直す。戻り値は、何か変わったか
+  function sync(entries) {
+    const same =
+      rows.length === entries.length &&
+      rows.every((row, i) => row.strong === Boolean(entries[i].strong));
+    if (!same) {
+      for (const row of list.removeChildren()) row.destroy({ children: true });
+      rows = entries.map(makeRow);
+    }
+    let changed = !same;
+    entries.forEach((entry, i) => {
+      const row = rows[i];
+      const cells = cellsOf(entry);
+      changed = setText(row.year, cells.year) || changed;
+      changed = setText(row.date, cells.date) || changed;
+      changed = setText(row.text, cells.text) || changed;
+      row.focus = Boolean(entry.focus);
+      if (row.color !== entry.color) {
+        row.color = entry.color;
+        row.dot.clear().circle(0, 0, DOT).fill(entry.color);
+        if (row.strong) row.text.style.fill = entry.color;
+      }
+    });
+    return changed;
   }
 
   // 行を、列をそろえて上から並べる（width は行に使える幅）
@@ -146,7 +204,8 @@ export function createTimeline(app) {
     const textX = dateX + dateWidth + gap;
     const textWidth = Math.max(80, width - textX);
     let y = 0;
-    for (const { view, dot, year, date, text } of rows) {
+    for (const row of rows) {
+      const { view, dot, year, date, text } = row;
       if (text.style.wordWrapWidth !== textWidth) {
         text.style.wordWrapWidth = textWidth;
       }
@@ -155,6 +214,8 @@ export function createTimeline(app) {
       year.position.set(yearX, (line - year.height) / 2);
       date.position.set(dateX, (line - date.height) / 2 + 1);
       text.position.set(textX, 0);
+      // 時代の見出しの前は、少しあける
+      if (row.strong && y > 0) y += TL.rowGap * 2;
       view.position.set(0, y);
       y += Math.max(line, text.height) + TL.rowGap;
     }
@@ -202,39 +263,57 @@ export function createTimeline(app) {
       (screen.width - width * scale) / 2,
       (screen.height - height * scale) / 2,
     );
+    // 開いたばかりなら、focus の行（今の時代の見出し）を上に見せる
+    if (focusPending) {
+      const focused = rows.find((row) => row.focus);
+      if (focused) scroll = focused.view.y;
+      focusPending = false;
+    }
     scrollTo(scroll);
   }
 
-  // 毎フレーム: 年表を開いているときだけ、出来事を求めて（getEvents）、変わっていたら並べ直す
-  function update(getEvents) {
-    if (!root.visible || mode !== "timeline") return;
-    const events = getEvents();
-    const key = events.map((e) => `${e.t}|${e.text}`).join("\n");
+  // 毎フレーム: 年表か技術の一覧を開いているときだけ、行の中身を求めて
+  // （getEntries(mode)。年表は history.js の historyAt、技術の一覧は tech.js の techBook）、
+  // 変わっていたら書き直す
+  function update(getEntries) {
+    if (!root.visible || mode === "away") return;
+    const entries = getEntries(mode);
+    const key = entries
+      .map((e) => `${e.t}|${e.yearText}|${e.dateText}|${e.text}`)
+      .join("\n");
     if (key === shown) return;
     shown = key;
-    build(events);
-    layout();
+    if (sync(entries)) layout();
+  }
+
+  // 使い方 next で開く（中身は次のフレームで並べる）
+  function openAs(next) {
+    mode = next;
+    const { title: name, note: text, heads: names } = MODES[next];
+    title.text = name;
+    note.text = text;
+    heads.forEach((head, i) => (head.text = names[i]));
+    root.visible = true;
+    scroll = 0;
+    shown = null;
+    focusPending = next === "tech";
   }
 
   // 年表を開く
   function open() {
-    mode = "timeline";
-    title.text = "年表";
-    note.text = "新しい出来事が上";
-    root.visible = true;
-    scroll = 0;
-    shown = ""; // 次のフレームで並べ直す
+    openAs("timeline");
+  }
+
+  // 技術の一覧を開く
+  function openTech() {
+    openAs("tech");
   }
 
   // 留守の間に起きたこと（history.js の awayAt の結果）を出す。並べるのは開いたときの1回だけ
   function showAway(away) {
-    mode = "away";
-    title.text = "留守の間に起きたこと";
+    openAs("away");
     note.text = away.note;
-    root.visible = true;
-    scroll = 0;
-    shown = "";
-    build(away.events);
+    sync(away.events);
     layout();
   }
 
@@ -243,5 +322,13 @@ export function createTimeline(app) {
     drag = null;
   }
 
-  return { layout, update, open, showAway, close, isOpen: () => root.visible };
+  return {
+    layout,
+    update,
+    open,
+    openTech,
+    showAway,
+    close,
+    isOpen: () => root.visible,
+  };
 }

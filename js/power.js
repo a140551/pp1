@@ -4,7 +4,7 @@
 // 今の力は、記録（このブラウザで最初に開いた時刻と、介入の記録）と今の現実の時刻から、
 // 毎回計算し直す（タイマーやフレームの数を足し上げない）
 import { CONFIG } from "./config.js";
-import { formatDuration, realTimeAtWorldYear } from "./clock.js";
+import { formatDuration, realTimeOfYear } from "./clock.js";
 import { goodSpans } from "./faith.js";
 
 const POWER = CONFIG.power;
@@ -13,12 +13,12 @@ const NORMAL_MS = POWER.minutes * MS_PER_MINUTE; // ふだん、1つたまるの
 const FAITH_MS = POWER.faithMinutes * MS_PER_MINUTE; // 信仰の恵みのあいだ
 
 // 宗教があり評判が +40 以上のあいだを、現実の時刻にする: [{ start, end }]（時刻の順）。
-// 評判が +40 を下回る世界年（faith.js の goodSpans）を、速さの記録で現実の時刻に直す。
-// まだ来ていない世界年は、今の倍率のまま進んだときの時刻（倍率を変えれば、次のフレームで求め直す）
-function faithTimes(acts, nowMs, speeds) {
+// 評判が +40 を下回る世界年（faith.js の goodSpans）を、倍率の記録 rates で現実の時刻に直す。
+// まだ来ていない時点は、今の倍率のまま進んだときの時刻（倍率を変えれば、次のフレームで求め直す）
+function faithTimes(acts, nowMs, rates) {
   return goodSpans(acts).map(({ start, end }) => ({
-    start: realTimeAtWorldYear(start, nowMs, speeds),
-    end: realTimeAtWorldYear(end, nowMs, speeds),
+    start: realTimeOfYear(start, nowMs, rates),
+    end: realTimeOfYear(end, nowMs, rates),
   }));
 }
 
@@ -55,20 +55,20 @@ function chargedAt(from, need, times) {
   return t + left * NORMAL_MS;
 }
 
-// 現実の時刻 nowMs の神の力。records は保存した記録（firstOpened・interventions・speeds を使う）。
+// 現実の時刻 nowMs の神の力。records は保存した記録（firstOpened・interventions・rates を使う）。
 // acts は雨が続いて起きた洪水も含めた介入（interventions.js の allActs。評判を求めるのに使う）。
 // 戻り値は { amount, count, nextAt, minutes, faith }:
 // ・amount: たまっている量（0〜最大。小数の部分は、たまりかけの1つの割合）
 // ・count: 使える力の数
 // ・nextAt: 次の1つがたまる現実の時刻（満タンなら null）
-// ・minutes: 今の速さで、1つたまるのにかかる現実の分
+// ・minutes: 今、1つたまるのにかかる現実の分
 // ・faith: 今、信仰の恵みで速くたまっているか
 export function powerAt(nowMs, records, acts) {
   const { max } = POWER;
-  const times = faithTimes(acts, nowMs, records.speeds);
+  const times = faithTimes(acts, nowMs, records.rates);
   // このブラウザで最初に開いた時刻に、満タンから始まる
   let amount = max;
-  let from = records.firstOpened ?? records.speeds[0].t;
+  let from = records.firstOpened ?? records.rates[0].t;
   // 介入の記録を時刻の順にたどる。介入と介入のあいだにたまった分を足し（最大で止まる）、
   // 介入ごとに1つ引く。記録にあるのは神が選んで起こした介入だけなので、
   // 雨が続いて起きた洪水は力を使わない。力を使わずに起こせたころ（この機能を作る前）の
