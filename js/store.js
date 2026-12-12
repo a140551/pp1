@@ -15,8 +15,16 @@ import { CONFIG } from "./config.js";
 // 今の記録の形の番号
 const VERSION = 4;
 
-// 記録を保存するキー（前の形の記録は別のキーにあり、読まない。消さずにそのまま残る）
-const STORAGE_KEY = CONFIG.storageKey;
+// 確認用（release の前に外す）: アドレスに ?debug を付けて開いたか
+export const debugMode =
+  typeof location !== "undefined" &&
+  new URLSearchParams(location.search).has("debug");
+
+// 記録を保存するキー（前の形の記録は別のキーにあり、読まない。消さずにそのまま残る）。
+// 確認用のときは別のキーにして、本当の記録に触れない
+const STORAGE_KEY = debugMode
+  ? `${CONFIG.storageKey}-debug`
+  : CONFIG.storageKey;
 
 function loadRecords() {
   try {
@@ -94,4 +102,15 @@ export function setLastSeen(records, t) {
 export function addIntervention(records, intervention) {
   records.interventions.push(intervention);
   saveRecords(records);
+}
+
+// 確認用（release の前に外す。debug.js が使う）: 記録の中身を changes で書き換えて保存する
+export function rewriteRecords(records, changes) {
+  Object.assign(records, changes);
+  saveRecords(records);
+}
+
+// 確認用（release の前に外す。debug.js が使う）: 確認用の記録を消す
+export function clearDebugRecords() {
+  if (debugMode) localStorage.removeItem(STORAGE_KEY);
 }

@@ -5,7 +5,13 @@
 //   「乱数の種」から、神の力は「最初に開いた時刻と介入の記録」と今の時刻から、毎フレーム計算し直す。
 //   世界年 ＝ Σ（区間の現実の長さ × その区間の倍率）（clock.js）
 import { CONFIG } from "./config.js";
-import { addRate, openRecords, setLastSeen, setReligion } from "./store.js";
+import {
+  addRate,
+  debugMode,
+  openRecords,
+  setLastSeen,
+  setReligion,
+} from "./store.js";
 import {
   getNow,
   rateAt,
@@ -25,6 +31,7 @@ import { createCamera } from "./camera.js";
 import { createHud } from "./hud.js";
 import { createUi } from "./ui.js";
 import { createTimeline } from "./timeline.js";
+import { createDebug } from "./debug.js"; // 確認用（release の前に外す）
 
 async function main() {
   // ページを開いたら、まず記録（倍率と介入）を読む（なければ作る）
@@ -62,6 +69,8 @@ async function main() {
     openTimeline: () => timeline.open(),
     openTech: () => timeline.openTech(),
   });
+  // 確認用（release の前に外す）: アドレスに ?debug を付けて開いたときだけ、時代などへ飛ぶ枠を出す
+  const debug = debugMode ? createDebug(app, records) : null;
   // 年表と技術の一覧（いちばん手前。開いているあいだは、ほかを押せない）
   const timeline = createTimeline(app);
 
@@ -73,6 +82,7 @@ async function main() {
     hudBottom = hud.bottom();
     ui.layout();
     camera.layout({ top: hudBottom, bottom: ui.top() });
+    debug?.layout(hudBottom);
     timeline.layout();
   }
 

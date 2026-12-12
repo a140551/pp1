@@ -224,7 +224,7 @@ export function createUi(
 
   // 大地をクリックしたら、選んでいる介入をその場所で起こす。
   // 下の枠で押し始めたとき（スライダーを動かして、大地の上で離したときなど）と、
-  // 世界をドラッグして動かしたときは起こさない
+  // 世界をドラッグして動かしたときと、押せる枠やボタンの上を押したときは起こさない
   app.stage.eventMode = "static";
   app.stage.hitArea = app.screen;
   app.stage.on("pointermove", (event) => {
@@ -237,6 +237,7 @@ export function createUi(
     const point = { x: event.global.x, y: event.global.y };
     pointer = point;
     if (!selected || pressedOnBar || onBar(point) || camera.dragged()) return;
+    if (event.target !== app.stage) return;
     const place = world.toMap(point.x, point.y);
     if (!place) {
       say(TARGETS[TYPES[selected].target].miss, false);
