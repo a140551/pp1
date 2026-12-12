@@ -183,6 +183,7 @@ export function intervene(records, type, u, v, nowMs) {
   const effects = [
     `発展度 ${signed(total("development"))}`,
     `時代スコア ${signed(total("score"))}`,
+    `評判 ${signed(total("reputation"))}`,
   ];
   const loss = total("loss");
   if (loss > 0) effects.push(`人口 −${Math.round(loss * 100)}%`);

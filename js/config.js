@@ -58,7 +58,7 @@ export const CONFIG = {
   eraBannerMs: 6000,
 
   // 神の介入（spec の表）。並べた順にボタンを置く。
-  // development は発展度、score は時代スコアの増減。color はボタンと目印の色
+  // development は発展度、score は時代スコア、reputation は神の評判の増減。color はボタンと目印の色
   // （恵みは青と金、災いは赤）。target は起こせる場所（land: 大地のどこでも、
   // town: 人が住む所。押した所にいちばん近い所で起きる。river: 川の近く）。
   // ruin は建物が焼けたり壊れたりする介入（years 年かけて1棟ずつ建て直す）。look は演出の色
@@ -73,6 +73,7 @@ export const CONFIG = {
         target: "land",
         development: 1,
         score: 1,
+        reputation: 10,
         done: "雨が降り、畑が潤った", // 起こしたときの知らせ
         area: { u: 0.12, v: 0.08 }, // 雨の降る広さ（半径）
         boost: { years: 5, factor: 1.5 }, // 5年間、人口が1.5倍の速さで育つ
@@ -87,6 +88,7 @@ export const CONFIG = {
         target: "town",
         development: 5,
         score: 2,
+        reputation: 10,
         done: "人々にひらめきが訪れ、次の発明が早まった",
         look: { light: 0xfff1c2, sparkle: 0xfff7dc },
       },
@@ -97,6 +99,7 @@ export const CONFIG = {
         target: "town",
         development: -3,
         score: -2,
+        reputation: -15,
         done: "火事が起き、建物が焼けた",
         // 町の建物の share の割合（most 棟まで）が焼け、3年かけて1棟ずつ建て直す
         ruin: { share: 0.35, most: 12, years: 3 },
@@ -109,6 +112,7 @@ export const CONFIG = {
         target: "river",
         development: -5,
         score: -2,
+        reputation: -15,
         done: "川があふれ、川沿いの建物が壊れた",
         // 水があふれる広さ: 川岸から外へ、いちばん広い所の幅（u）と、川に沿った長さの半分（v）。
         // 川岸からこの幅の中を押すと選べる
@@ -120,6 +124,18 @@ export const CONFIG = {
         look: { water: 0x6f9cc8, foam: 0xe4eef7 },
       },
     },
+  },
+  // 神の評判と信仰（spec 5）。評判は −limit〜+limit に収める
+  faith: {
+    halfLife: 50, // 評判が半分になるまでの世界年（人々は少しずつ忘れる）
+    limit: 100,
+    good: 40, // 評判がこの値以上なら善い神
+    fear: -40, // 評判がこの値以下なら悪い神（人々は神を恐れる）
+    // 評判のメーターと文字の色（悪い神・どちらでもない・善い神）
+    colors: { bad: 0xc8649a, calm: 0x8d97ab, good: 0xf2c84b },
+    // 空にのせる色と、評判が ±100 のときの濃さ（評判の大きさに合わせて薄くする）。
+    // 善い神なら地平線から暖かい光、悪い神なら上から暗くする
+    sky: { good: 0xffd98a, goodAlpha: 0.55, bad: 0x16050f, badAlpha: 0.6 },
   },
   // 速さのスライダー。位置 p（0〜1）と倍率は、倍率 ＝ maxRate の p 乗で対応させる
   speed: {
@@ -174,6 +190,7 @@ export const CONFIG = {
     panelAlpha: 0.55, // 枠の濃さ
     ringRadius: 30, // 季節の輪の半径
     civMinWidth: 420, // 文明の枠の中身の最小の幅（文字が変わっても枠が揺れないように）
+    meterWidth: 240, // 神の評判のメーターの最小の幅
   },
 
   // 世界の見た目（地平線から下の大地・丘・川・木と、都市）。

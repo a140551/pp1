@@ -1,0 +1,65 @@
+// 評判と宗教: 介入の記録から、神の評判を計算する（描かずに計算だけ）。
+// 評判 ＝ 各介入の評判の値 × 減り方 の合計（−100〜+100 に収める）。
+// 減り方: 介入から世界年で50年たつと半分になる（人々は少しずつ忘れる）。
+// −100〜+100 には介入のたびに収め、はみ出した分は残さない（端にいても、次の介入で必ず動くように）
+import { CONFIG } from "./config.js";
+
+const FAITH = CONFIG.faith;
+const TYPES = CONFIG.interventions.types;
+
+// 評判 value が、years 年たって減ったあとの値
+function decay(value, years) {
+  return value * 0.5 ** (years / FAITH.halfLife);
+}
+
+// 介入のたびの評判: [{ t, year, gain（その時の増減）, value（増減のあとの評判） }]。
+// 同じ時刻の介入（雨と、その雨で起きた洪水）は1つにまとめる。
+// 介入と介入のあいだは、どの介入の分も同じ割合で減るので、評判をそのまま減らせばよい
+function reputationSteps(acts) {
+  const steps = [];
+  for (const act of acts) {
+    const type = TYPES[act.type];
+    if (!type) continue; // 知らない種類の記録は使わない
+    const last = steps[steps.length - 1];
+    if (last && last.t === act.t) last.gain += type.reputation;
+    else steps.push({ t: act.t, year: act.year, gain: type.reputation });
+  }
+  let previous = null;
+  for (const step of steps) {
+    const before = previous
+      ? decay(previous.value, step.year - previous.year)
+      : 0;
+    step.value = Math.max(
+      -FAITH.limit,
+      Math.min(FAITH.limit, before + step.gain),
+    );
+    previous = step;
+  }
+  return steps;
+}
+
+// 世界年 y の神のようす: { reputation（評判。−100〜+100） }。
+// acts は介入の記録（interventions.js の allActs。起きた順）
+export function faithAt(y, acts) {
+  const steps = reputationSteps(acts.filter((act) => act.year <= y));
+  const last = steps[steps.length - 1];
+  return { reputation: last ? decay(last.value, y - last.year) : 0 };
+}
+
+// 評判の段階: "good"（善い神。+40 以上）・"bad"（悪い神。−40 以下）・"calm"（どちらでもない）
+export function moodOf(reputation) {
+  if (reputation >= FAITH.good) return "good";
+  if (reputation <= FAITH.fear) return "bad";
+  return "calm";
+}
+
+// ----- 評判を文字にする -----
+const MOOD_NAMES = { good: "善い神", bad: "悪い神", calm: "どちらでもない" };
+
+// 例: +52　善い神、−48　悪い神、+12　どちらでもない。
+// 数は 0 の側へ切り捨てる（+39.6 を +40 と書いて、善い神でないのに境を越えて見えないように）
+export function formatReputation(reputation) {
+  const n = Math.trunc(reputation);
+  const number = n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
+  return `${number}　${MOOD_NAMES[moodOf(reputation)]}`;
+}
