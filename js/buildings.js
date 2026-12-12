@@ -7,7 +7,7 @@ import { mixColor } from "./draw.js";
 const P = CONFIG.world.palette;
 const MOTION = CONFIG.world.motion;
 
-// 時代の番号（spec の表の順）
+// 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const HUNTING = 0;
 const FARMING = 1;
 const CITY = 2;
@@ -180,7 +180,7 @@ function gableHouse(g, b, { w, d, h, roofH, wall, roof }) {
   g.rect(wx - s * 0.05, y + sy * 0.5 - h * 0.7, s * 0.1, s * 0.1).fill(P.light);
 }
 
-// 都市と文字の時代のまんなかの大きな建物: 段の上に柱が並び、三角の屋根がのる
+// 都市の見た目のまんなかの大きな建物: 段の上に柱が並び、三角の屋根がのる
 function hall(g, { x, y, s, snow }) {
   const sx = s * 0.6;
   const sy = s * -0.34;

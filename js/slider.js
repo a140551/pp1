@@ -1,6 +1,7 @@
-// 速さのスライダー: この世界の時間の倍率を、等速〜1分＝1年のあいだで変える。
+// 速さのスライダー: 歩みの倍率を、1倍〜525,600倍（標準の 1/8760〜60倍）のあいだで変える。
 // 溝・つまみ・目盛り・文字も、すべて PixiJS で描く。
 // ・位置 p（0〜1）と倍率は対数で対応させる（倍率 ＝ 525,600 の p 乗）
+// ・目盛りには標準の何倍かを出す。世界年がどれだけ速く進むかは、時代の時の流れで変わる
 // ・動かしているあいだは 0.5秒に1回まで「現実の時刻・新しい倍率」を速さの記録に足し、
 //   指を離したときにも1件足す。時刻は、main.js が毎フレーム Date から取ったものを使う
 import { CONFIG } from "./config.js";
@@ -43,7 +44,7 @@ export function createSlider({ changeRate, warn }) {
   const fill = new PIXI.Graphics(); // 溝のうち、つまみより左
   const knob = new PIXI.Graphics();
   caption.text = "時の速さ";
-  rateText.text = formatRate(CONFIG.standardRate);
+  rateText.text = formatRate(CONFIG.standardRate, CONFIG.eras[0].flow);
   standardText.text = "標準";
   standardText.anchor.set(0.5, 1);
   // 目盛りの名前（標準の目盛りは、印と同じ色にする）
@@ -60,7 +61,7 @@ export function createSlider({ changeRate, warn }) {
   view.eventMode = "static";
   view.cursor = "pointer";
 
-  let x0 = 0; // 溝の左端（1倍）
+  let x0 = 0; // 溝の左端（いちばん遅い倍率）
   let x1 = 0; // 溝の右端（いちばん速い倍率）
   let trackY = 0; // 溝のまんなかの高さ
   let dragging = false; // つまみを動かしているか
@@ -152,10 +153,10 @@ export function createSlider({ changeRate, warn }) {
     return bottom;
   }
 
-  // 毎フレーム: nowMs は現実の時刻、rate は記録どおりの今の倍率。
+  // 毎フレーム: nowMs は現実の時刻、rate は記録どおりの今の倍率、flow は今の時代の時の流れ。
   // つまみの所の倍率が記録と違えば、記録に足す
   // （動かしているあいだは 0.5秒に1回まで。指を離したときは、間隔によらず足す）
-  function update(nowMs, rate) {
+  function update(nowMs, rate, flow) {
     const due = released || nowMs - savedAt >= SPEED.saveEveryMs;
     if (pending !== null && pending !== rate && due) {
       changeRate(pending, nowMs);
@@ -167,7 +168,7 @@ export function createSlider({ changeRate, warn }) {
       pending = null;
     }
     const shown = pending ?? rate;
-    setText(rateText, formatRate(shown));
+    setText(rateText, formatRate(shown, flow));
     // つまみと、溝のうちつまみより左（動かしているときと、乗っているときは大きくする）
     const x = xOf(shown);
     const r = dragging || hovered ? KNOB + 2 : KNOB;

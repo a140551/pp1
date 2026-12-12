@@ -90,8 +90,11 @@ const ICONS = {
 // 下の枠を作って舞台に置く。world は画面の位置と地図の位置を直す関数
 // （toMap・toScreen）を持つ。act(type, u, v) は介入を起こし、{ ok, message } を返す。
 // changeRate(rate, t) は「現実の時刻 t から、倍率 rate で進む」速さの記録を足す。
-// openTimeline() は年表を開く。戻り値は { layout, update }
-export function createUi(app, { world, act, changeRate, openTimeline }) {
+// openTimeline() は年表を、openTech() は技術の一覧を開く。戻り値は { layout, update }
+export function createUi(
+  app,
+  { world, act, changeRate, openTimeline, openTech },
+) {
   const marker = new PIXI.Graphics(); // 場所の目印（ポインターの所）
   const bar = new PIXI.Container();
   const barBg = new PIXI.Graphics();
@@ -132,9 +135,10 @@ export function createUi(app, { world, act, changeRate, openTimeline }) {
   powerRow.addChild(powerLabel, orbs, powerText);
   bar.addChild(powerRow);
 
-  // 年表のボタン（スライダーの段の右上）
+  // 年表と技術の一覧のボタン（スライダーの段の右上に、右から 年表・技術）
   const timelineButton = createButton("年表", openTimeline);
-  bar.addChild(timelineButton.view);
+  const techButton = createButton("技術", openTech);
+  bar.addChild(timelineButton.view, techButton.view);
 
   const buttons = INTERVENTIONS.map((type) => {
     const { name, color } = TYPES[type];
@@ -271,6 +275,10 @@ export function createUi(app, { world, act, changeRate, openTimeline }) {
       PADDING + rowWidth - timelineButton.width,
       PADDING,
     );
+    techButton.view.position.set(
+      timelineButton.view.x - 8 - techButton.width,
+      PADDING,
+    );
     drawButtons();
     // 狭い画面では小さくする（画面の幅に収まるように）
     const scale = Math.min(
@@ -287,12 +295,12 @@ export function createUi(app, { world, act, changeRate, openTimeline }) {
 
   // 場所の目印: 今クリックしたら選んでいる介入が起きる範囲を描く（ゆっくり明滅する）。
   // 人が住む所で起きる介入はその所を囲み、川で起きる介入は水があふれる所を囲む。
-  // era は今の時代
-  function drawMarker(nowMs, era) {
+  // look は今の大地の見た目
+  function drawMarker(nowMs, look) {
     marker.clear();
     if (!selected || !pointer || onBar(pointer)) return;
     const point = world.toMap(pointer.x, pointer.y);
-    const place = point && placeFor(selected, point.u, point.v, era);
+    const place = point && placeFor(selected, point.u, point.v, look);
     if (!place) return;
     const { color } = TYPES[selected];
     const outline = outlineOf(place).map(([u, v]) => world.toScreen(u, v));
@@ -306,7 +314,7 @@ export function createUi(app, { world, act, changeRate, openTimeline }) {
   // 毎フレーム: スライダー・神の力・案内・知らせ・目印を、現実の時刻 nowMs と、
   // 速さの記録どおりの今の倍率 rate と、今の文明 civ と、今の神の力 power（power.js）に合わせる
   function update(nowMs, civ, rate, power) {
-    slider.update(nowMs, rate);
+    slider.update(nowMs, rate, civ.flow);
     const glow =
       0.5 + 0.5 * Math.sin((nowMs / CONFIG.power.pulseMs) * Math.PI * 2);
     drawPowerOrbs(orbs, power.amount, glow);
@@ -336,7 +344,7 @@ export function createUi(app, { world, act, changeRate, openTimeline }) {
     }
     const above = hint.visible ? hint.height + 6 : 0;
     message.position.set(app.screen.width / 2, hint.y - above);
-    drawMarker(nowMs, civ.current.era);
+    drawMarker(nowMs, civ.look);
     app.stage.cursor = selected ? "crosshair" : "default";
   }
 

@@ -1,11 +1,10 @@
 // 世界の見た目の組み立て: 地面（land.js）・木・建物（buildings.js）・神殿（temples.js）・
-// 人（people.js）を重ねて置く。季節（世界年の小数部分）で色が変わり、時代と建物の数
+// 人（people.js）を重ねて置く。季節（世界年の小数部分）で色が変わり、大地の見た目と建物の数
 // （文明のようす）で町が変わる。炎・煙・灯・神殿の光・人の歩き・川のきらめきは、
 // 現実の時刻から位置や明るさを計算する（フレーム数は数えない）
 import { CONFIG } from "./config.js";
-import { yearProgress } from "./clock.js";
 import { mixColor } from "./draw.js";
-import { roadPoint, sitesInEra, townAt, ROADS, TREES } from "./map.js";
+import { roadPoint, sitesInLook, townAt, ROADS, TREES } from "./map.js";
 import { drawLand, drawShimmer, roadColor } from "./land.js";
 import { makePeople, movePeople, peopleCount } from "./people.js";
 import { actsWithin, recentActs } from "./interventions.js";
@@ -27,7 +26,7 @@ import { moodOf } from "./faith.js";
 
 const WORLD = CONFIG.world;
 
-// 時代の番号（spec の表の順）
+// 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const HUNTING = 0; // 焚き火と小屋
 const CITY = 2; // 城壁・大きな建物・道
 const INDUSTRY = 3; // 工場（神殿は大聖堂になる）
@@ -119,7 +118,7 @@ export function createWorld(app) {
 
   let view = null; // 画面の中の大地の位置と大きさ（makeView）
   let look = null; // 今の季節の色
-  let era = HUNTING; // 今の時代
+  let era = HUNTING; // 今の大地の見た目
   let town = []; // 都市ごとの建物の区画と畑
   let ruins = new Map(); // 焼けたり壊れたりした建物の区画（→ その介入の記録）
   let temples = []; // 神殿の建っている都市の番号（SITES の順）
@@ -393,15 +392,17 @@ export function createWorld(app) {
     movePeople(people, view, nowMs);
   }
 
-  // 毎フレーム: 季節が1段階進んだか、時代か建物の数か、潤ったり実りが増えたりしている畑か、
+  // 毎フレーム: 季節が1段階進んだか、大地の見た目か建物の数か、潤ったり実りが増えたりしている畑か、
   // 焼けたり壊れたりした建物か、神殿か、人々が神を恐れているかが変わったら描き直し、
   // 人の数が変わったら人を作り直す。
-  // そのあと、動くものを動かす。acts は介入の記録（interventions.js の allActs）、
+  // そのあと、動くものを動かす。worldYear は歩み、season は1年の進み具合（0〜1。季節が
+  // 速すぎて見えないときは null）、acts は介入の記録（interventions.js の allActs）、
   // lost は焼けたり壊れたりした建物（interventions.js の ruinsAt）、faith は神のようす
-  // （faith.js の faithAt）、templeYears は都市ごとの神殿が建った世界年（faith.js の templeYears）
+  // （faith.js の faithAt）、templeYears は都市ごとの神殿が建った歩み（faith.js の templeYears）
   function update({
     nowMs,
     worldYear,
+    season,
     civ,
     acts,
     ruins: lost,
@@ -409,7 +410,11 @@ export function createWorld(app) {
     templeYears,
   }) {
     if (!view) return;
-    const step = Math.floor(yearProgress(worldYear) * WORLD.seasonSteps);
+    const progress = season ?? WORLD.fastSeason;
+    const step = Math.min(
+      WORLD.seasonSteps - 1,
+      Math.floor(progress * WORLD.seasonSteps),
+    );
     const { rain, flood } = CONFIG.interventions.types;
     const wet = actsWithin(acts, "rain", worldYear, rain.boost.years);
     const { after, years } = flood.harvest;
@@ -417,16 +422,16 @@ export function createWorld(app) {
     const fieldKey = [...wet, ...rich].map((a) => a.type + a.t).join(",");
     const ruinKey = [...lost.keys()].map((place) => place.seed).join(",");
     // 神殿が建っている都市: もう建っていて、今も人が住んでいる所
-    const standing = sitesInEra(civ.current.era)
+    const standing = sitesInLook(civ.look)
       .map((site, i) => i)
       .filter((i) => templeYears[i] !== null && templeYears[i] <= worldYear);
     const feared = moodOf(faith.reputation) === "bad";
-    const key = `${step} ${civ.current.era} ${civ.buildings} ${fieldKey} ${ruinKey} ${standing} ${feared}`;
+    const key = `${step} ${civ.look} ${civ.buildings} ${fieldKey} ${ruinKey} ${standing} ${feared}`;
     if (key !== drawnKey) {
       drawnKey = key;
       // 段階のまんなかの色で描く
       look = seasonLook((step + 0.5) / WORLD.seasonSteps);
-      era = civ.current.era;
+      era = civ.look;
       town = townAt(era, civ.buildings);
       ruins = lost;
       temples = standing;

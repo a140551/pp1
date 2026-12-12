@@ -1,4 +1,7 @@
-// 時間: 今の時刻・世界年・季節・世界年と現実の時刻の行き来と、時間の書き方
+// 時間: 今の時刻・歩み・世界年・季節・歩みと現実の時刻の行き来と、時間の書き方。
+// 歩みは、この世界の中の時計（標準の倍率なら現実の1時間に1進む）。
+// コードの worldYear・year は歩み。画面に出す世界年（人類誕生から何年）は、
+// 歩みに時代ごとの時の流れ（config の eras[].flow）を掛けて求める（worldYearOf）
 import { CONFIG } from "./config.js";
 
 // 1年（365日）のミリ秒: 31,536,000,000
@@ -10,7 +13,7 @@ export function getNow() {
   return new Date();
 }
 
-// 世界年 ＝ Σ（区間の現実の長さ[ms] × その区間の倍率）÷ 1年のミリ秒
+// 歩み ＝ Σ（区間の現実の長さ[ms] × その区間の倍率）÷ 1年のミリ秒
 // 最後の区間は「最後に倍率を変えた時刻〜今」
 export function worldYearAt(nowMs, speeds) {
   let total = 0;
@@ -32,6 +35,20 @@ export function rateAt(nowMs, speeds) {
   return rate;
 }
 
+// 歩み step の世界年（人類誕生から何年）。
+// 世界年 ＝ Σ（その時代にいた歩み × その時代の時の流れ）。
+// eras は時代の移り変わり [{ era, start }]（tech.js の researchAt。start は歩み）
+export function worldYearOf(step, eras) {
+  let years = 0;
+  eras.forEach((period, i) => {
+    if (step <= period.start) return;
+    const end = i + 1 < eras.length ? eras[i + 1].start : Infinity;
+    years +=
+      (Math.min(step, end) - period.start) * CONFIG.eras[period.era].flow;
+  });
+  return years;
+}
+
 // 1年のうち、どこまで進んだか（世界年の小数部分。0〜1）
 export function yearProgress(worldYear) {
   return worldYear - Math.floor(worldYear);
@@ -42,8 +59,15 @@ export function seasonIndex(worldYear) {
   return Math.min(3, Math.floor(yearProgress(worldYear) * 4));
 }
 
-// 世界年 y になった現実の時刻（速さの記録を逆にたどる）。
-// まだ来ていない世界年なら、今の倍率のまま進んだときの時刻
+// 季節が見えるか: 倍率 rate（歩み）・時の流れ flow のとき、1つの季節が現実の
+// seasonMinMs より長く続くなら見える（短いと、めぐりが速すぎて見えない）
+export function seasonShown(rate, flow) {
+  const seasonMs = MS_PER_YEAR / 4 / (rate * flow);
+  return seasonMs >= CONFIG.seasonMinMs;
+}
+
+// 歩み y になった現実の時刻（速さの記録を逆にたどる）。
+// まだ来ていない歩みなら、今の倍率のまま進んだときの時刻
 export function realTimeAtWorldYear(y, nowMs, speeds) {
   let years = 0;
   for (let i = 0; i < speeds.length; i++) {
@@ -90,15 +114,27 @@ export function formatClockCaption(date) {
   return `現実の時刻　${formatDate(date)}`;
 }
 
-// 例: 248年・秋
-export function formatYearSeason(worldYear) {
-  const season = CONFIG.seasons[seasonIndex(worldYear)].name;
-  return `${Math.floor(worldYear)}年・${season}`;
+// 例: 9,612年
+function formatYear(worldYear) {
+  return `${Math.floor(worldYear).toLocaleString("ja-JP")}年`;
 }
 
-// 例: 人類誕生から 248年・秋
-export function formatWorldYear(worldYear) {
-  return `人類誕生から ${formatYearSeason(worldYear)}`;
+// 例: 9,612年・秋
+export function formatYearSeason(worldYear) {
+  const season = CONFIG.seasons[seasonIndex(worldYear)].name;
+  return `${formatYear(worldYear)}・${season}`;
+}
+
+// 例: 人類誕生から 9,612年・秋（季節が見えないときは、人類誕生から 9,612年）
+export function formatWorldYear(worldYear, showSeason = true) {
+  const year = showSeason ? formatYearSeason(worldYear) : formatYear(worldYear);
+  return `人類誕生から ${year}`;
+}
+
+// 年数を、大きさに合わせた細かさで書く。例: 1.5年、14年、1,312年
+export function formatYears(years) {
+  if (years >= 10) return `${Math.round(years).toLocaleString("ja-JP")}年`;
+  return `${Number(years.toFixed(1))}年`;
 }
 
 // 例: この年の 154日目
@@ -134,10 +170,21 @@ export function formatDuration(ms) {
   return `${Math.max(1, Math.round(ms / 1000))}秒`;
 }
 
-// 例: 1年 ＝ 現実の 1時間（8,760倍）
-export function formatRate(rate) {
-  const length = formatDuration(MS_PER_YEAR / rate);
-  const times =
-    rate < 1.5 ? "等速" : `${Math.round(rate).toLocaleString("ja-JP")}倍`;
-  return `1年 ＝ 現実の ${length}（${times}）`;
+// 倍率 rate が標準の何倍か。例: 標準、標準の 6倍、標準の 1/24
+function formatRelative(rate) {
+  const k = rate / CONFIG.standardRate;
+  if (Math.abs(k - 1) < 0.005) return "標準";
+  if (k > 1) return `標準の ${k < 10 ? Number(k.toFixed(1)) : Math.round(k)}倍`;
+  return `標準の 1/${Math.round(1 / k).toLocaleString("ja-JP")}`;
+}
+
+// 今の速さ（倍率 rate・時の流れ flow のとき、世界年がどれだけ速く進むか）。
+// 例: 現実の1時間 ＝ 200年（標準） ／ 1年 ＝ 現実の 2時間（標準の 1/24）
+export function formatRate(rate, flow) {
+  const yearsPerHour = (rate * flow) / (365 * 24);
+  const pace =
+    yearsPerHour >= 1
+      ? `現実の1時間 ＝ ${formatYears(yearsPerHour)}`
+      : `1年 ＝ 現実の ${formatDuration(MS_PER_YEAR / (rate * flow))}`;
+  return `${pace}（${formatRelative(rate)}）`;
 }

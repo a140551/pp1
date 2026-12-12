@@ -64,10 +64,10 @@ function makeLots(site, random) {
   return lots;
 }
 
-// 狩りの時代の野営地: まんなかの焚き火を囲んで、小屋を輪に並べる。
+// 焚き火と小屋のころの野営地: まんなかの焚き火を囲んで、小屋を輪に並べる。
 // 手前は空けて焚き火が見えるようにし、奥のまんなかから左右へ交互に建てていく
 function makeCamp(site, random) {
-  const count = Math.max(...CONFIG.eras[0].buildings);
+  const count = WORLD.campHuts;
   const r = WORLD.campRadius;
   const huts = [];
   for (let k = 0; k < count; k++) {
@@ -241,9 +241,10 @@ function makePatches() {
 export const TREES = makeTrees();
 export const PATCHES = makePatches();
 
-// 時代 era で建物のある都市（狩りの時代は1つ目だけ、農耕の時代は2つ目まで、そのあとは全部）
-export function sitesInEra(era) {
-  return SITES.slice(0, Math.min(SITES.length, era + 1));
+// 大地の見た目 look で建物のある都市
+// （焚き火と小屋のころは1つ目だけ、村のころは2つ目まで、都市からは全部）
+export function sitesInLook(look) {
+  return SITES.slice(0, Math.min(SITES.length, look + 1));
 }
 
 // 都市 sites のうち、点 [u, v] にいちばん近いものと、その中心からの距離（広がりを 1 とする）:
@@ -272,21 +273,21 @@ export function shareAmong(sites, total) {
   return counts;
 }
 
-// 時代 era・建物の数 total のときの町: 都市ごとの
+// 大地の見た目 look・建物の数 total のときの町: 都市ごとの
 // { site, places（建物を建てる区画。中心に近い順）, extra, fields（使う畑） }。
-// extra は区画からあふれた建物の割合（現代では、その分ビルを高くする）
-export function townAt(era, total) {
-  const sites = sitesInEra(era);
+// extra は区画からあふれた建物の割合（現代の見た目では、その分ビルを高くする）
+export function townAt(look, total) {
+  const sites = sitesInLook(look);
   const counts = shareAmong(sites, total);
   return sites.map((site, i) => {
-    const all = era === 0 ? site.camp : site.lots;
+    const all = look === 0 ? site.camp : site.lots;
     const count = counts[i];
     const fields = Math.ceil(count / WORLD.fields.perBuildings);
     return {
       site,
       places: all.slice(0, count),
       extra: Math.max(0, count - all.length) / all.length,
-      fields: era >= 1 ? site.fields.slice(0, fields) : [],
+      fields: look >= 1 ? site.fields.slice(0, fields) : [],
     };
   });
 }

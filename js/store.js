@@ -4,8 +4,8 @@ import { CONFIG } from "./config.js";
 // 記録の形: { version, firstOpened, speeds: [{ t, rate }, …], interventions: [{ type, u, v, t, year }, …] }
 // ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）
 // ・speeds: 「現実の時刻 t から、倍率 rate で進んだ」という記録。時刻の順に並ぶ
-// ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t、その時の世界年 year。起きた順に並ぶ
-// ・religion: 宗教の誕生 { t, year }（生まれた介入の現実の時刻と世界年。生まれるまでは、ない）
+// ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t、その時の歩み year。起きた順に並ぶ
+// ・religion: 宗教の誕生 { t, year }（生まれた介入の現実の時刻と歩み。生まれるまでは、ない）
 // ・lastSeen: 最後に見ていた現実の時刻（ミリ秒。「留守の間に起きたこと」に使う）
 
 // 記録を保存するキー
@@ -54,7 +54,7 @@ export function addSpeed(records, speed) {
   saveRecords(records);
 }
 
-// 宗教の誕生（現実の時刻 t と世界年 year）を記録して保存する
+// 宗教の誕生（現実の時刻 t と歩み year）を記録して保存する
 export function setReligion(records, religion) {
   records.religion = religion;
   saveRecords(records);

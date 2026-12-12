@@ -9,7 +9,7 @@ import { inArea } from "./interventions.js";
 const WORLD = CONFIG.world;
 const HAZE = CONFIG.color.skyBottom; // 遠くをかすませる色（地平線の空の色）
 
-// 時代の番号（spec の表の順）
+// 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const FARMING = 1; // 畑
 const CITY = 2; // 道
 

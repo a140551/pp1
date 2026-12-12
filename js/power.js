@@ -13,8 +13,8 @@ const NORMAL_MS = POWER.minutes * MS_PER_MINUTE; // ふだん、1つたまるの
 const FAITH_MS = POWER.faithMinutes * MS_PER_MINUTE; // 信仰の恵みのあいだ
 
 // 宗教があり評判が +40 以上のあいだを、現実の時刻にする: [{ start, end }]（時刻の順）。
-// 評判が +40 を下回る世界年（faith.js の goodSpans）を、速さの記録で現実の時刻に直す。
-// まだ来ていない世界年は、今の倍率のまま進んだときの時刻（倍率を変えれば、次のフレームで求め直す）
+// 評判が +40 を下回る歩み（faith.js の goodSpans）を、速さの記録で現実の時刻に直す。
+// まだ来ていない歩みは、今の倍率のまま進んだときの時刻（倍率を変えれば、次のフレームで求め直す）
 function faithTimes(acts, nowMs, speeds) {
   return goodSpans(acts).map(({ start, end }) => ({
     start: realTimeAtWorldYear(start, nowMs, speeds),
