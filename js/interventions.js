@@ -1,0 +1,291 @@
+// 神の介入: 起こす場所の決まり・記録と、文明への影響を計算する（描かない）。
+// 影響は、記録と今の世界年から毎回計算し直す（フレーム数やタイマーは数えない）
+import { CONFIG } from "./config.js";
+import { worldYearAt } from "./clock.js";
+import { civilizationAt } from "./civ.js";
+import {
+  SITES,
+  nearestSite,
+  riverAt,
+  riverGap,
+  sitesInEra,
+  townAt,
+} from "./map.js";
+import { addIntervention } from "./store.js";
+
+const TYPES = CONFIG.interventions.types;
+
+// 介入の種類（ボタンの並び順）
+export const INTERVENTIONS = Object.keys(TYPES);
+
+// 起こせる場所（config の target）ごとの、選んでいるあいだの案内と、
+// 合わない所を押したときの知らせ
+export const TARGETS = {
+  land: {
+    hint: "大地をクリックして場所を選ぶ",
+    miss: "大地の上をクリックしてください",
+  },
+  town: {
+    hint: "人が住む所をクリックして選ぶ",
+    miss: "人が住む所の近くをクリックしてください",
+  },
+  river: {
+    hint: "川の近くをクリックして選ぶ",
+    miss: "川の近くをクリックしてください",
+  },
+};
+
+// 増減を「+1」「−3」の形にする
+function signed(n) {
+  return n < 0 ? `−${-n}` : `+${n}`;
+}
+
+// 地図の上の2点の離れ具合（奥行きは、見た目に合わせて 1.5 倍に数える）
+function gap(p, q) {
+  return Math.hypot(p.u - q.u, (p.v - q.v) * 1.5);
+}
+
+// ----- 起きる場所と範囲 -----
+
+// 都市 site で起きる介入の範囲（中心と、左右・奥行きの半径）
+function townPlace(site) {
+  const k = CONFIG.interventions.townArea;
+  return { u: site.u, v: site.v, rx: site.rx * k, ry: site.ry * k };
+}
+
+// 起きた介入 act の範囲 { u, v, rx, ry }。川で起きる介入（river が true）の範囲は、
+// 奥行き v の川を中心に、川岸から外へ rx まで、川に沿って上下に ry まで
+export function placeOf(act) {
+  const { target, area } = TYPES[act.type];
+  if (target === "town") {
+    return townPlace(nearestSite(SITES, act.u, act.v).site);
+  }
+  if (target === "river") {
+    const { u } = riverAt(act.v);
+    return { u, v: act.v, rx: area.u, ry: area.v, river: true };
+  }
+  return { u: act.u, v: act.v, rx: area.u, ry: area.v };
+}
+
+// 時代 era に、場所 [u, v] を選んで介入 type を起こすときの範囲（placeOf と同じ形）。
+// 人が住む所で起きる介入は、建物のある都市のうち、範囲に入っているいちばん近い所に、
+// 川で起きる介入は、同じ奥行きの川に寄せる。起こせない場所なら null
+export function placeFor(type, u, v, era) {
+  const { target, area } = TYPES[type];
+  if (target === "river") {
+    return riverGap(u, v) < area.u ? placeOf({ type, u, v }) : null;
+  }
+  if (target !== "town") return placeOf({ type, u, v });
+  const near = nearestSite(sitesInEra(era), u, v);
+  if (!near || near.distance > CONFIG.interventions.townArea) return null;
+  return townPlace(near.site);
+}
+
+// 川で起きる介入の範囲 place の、奥行き v で水が川岸から外へ広がる幅
+// （まんなかほど広い。範囲の外なら 0）。grow は広がり具合（0〜1）
+function spreadAt(place, v, grow = 1) {
+  const t = (v - place.v) / place.ry;
+  return Math.abs(t) < 1 ? place.rx * grow * Math.sqrt(1 - t * t) : 0;
+}
+
+// 場所 [u, v] が、範囲 place に入っているか
+function inside(place, u, v) {
+  if (place.river) return riverGap(u, v) < spreadAt(place, v);
+  return Math.hypot((u - place.u) / place.rx, (v - place.v) / place.ry) < 1;
+}
+
+// 場所 [u, v] が、介入 act の範囲に入っているか
+export function inArea(act, u, v) {
+  return inside(placeOf(act), u, v);
+}
+
+// 範囲 place のふち（地図の [u, v] の並び）。grow は広がり具合（0〜1）。
+// 川で起きる介入は、川の両岸から外へ水が広がった形になる
+export function outlineOf(place, grow = 1) {
+  if (!place.river) {
+    const points = [];
+    for (let i = 0; i < 40; i++) {
+      const a = (2 * Math.PI * i) / 40;
+      points.push([
+        place.u + place.rx * grow * Math.cos(a),
+        place.v + place.ry * grow * Math.sin(a),
+      ]);
+    }
+    return points;
+  }
+  const from = Math.max(0, place.v - place.ry);
+  const to = Math.min(1, place.v + place.ry);
+  const right = [];
+  const left = [];
+  for (let i = 0; i <= 24; i++) {
+    const v = from + ((to - from) * i) / 24;
+    const river = riverAt(v);
+    const w = river.half + spreadAt(place, v, grow);
+    right.push([river.u + w, v]);
+    left.push([river.u - w, v]);
+  }
+  return [...right, ...left.reverse()];
+}
+
+// ----- 記録 -----
+
+// 雨の記録 → その雨が続いて起きた洪水（毎回同じものを使い、演出や壊れた建物と結びつける）
+const floodsByRain = new WeakMap();
+
+function floodFrom(rain) {
+  if (!floodsByRain.has(rain)) {
+    floodsByRain.set(rain, {
+      type: "flood",
+      u: riverAt(rain.v).u,
+      v: rain.v,
+      t: rain.t,
+      year: rain.year,
+      cause: rain,
+    });
+  }
+  return floodsByRain.get(rain);
+}
+
+// 記録した介入に、雨が続いて起きた洪水を足したもの（起きた順）。
+// 雨は、前の洪水のあとから数えて、世界年 years 年以内に count 回目を降らせると洪水になる
+export function allActs(interventions) {
+  const { count, years } = TYPES.rain.flood;
+  const acts = [];
+  let rains = []; // 前の洪水のあとに降らせた雨
+  for (const act of interventions) {
+    acts.push(act);
+    if (act.type === "flood") rains = [];
+    if (act.type !== "rain") continue;
+    rains = rains.filter((rain) => act.year - rain.year < years);
+    rains.push(act);
+    if (rains.length >= count) {
+      acts.push(floodFrom(act));
+      rains = [];
+    }
+  }
+  return acts;
+}
+
+// 介入 type を、大地の場所 u・v を選んで起こし、記録する（nowMs は現実の時刻）。
+// 戻り値は { ok, message }（画面に出す知らせ）。起こせない場所なら記録しない
+export function intervene(records, type, u, v, nowMs) {
+  const year = worldYearAt(nowMs, records.speeds);
+  const acts = allActs(records.interventions);
+  const civ = civilizationAt(year, civEffects(acts));
+  const place = placeFor(type, u, v, civ.current.era);
+  if (!place) return { ok: false, message: TARGETS[TYPES[type].target].miss };
+  const act = { type, u: place.u, v: place.v, t: nowMs, year };
+  addIntervention(records, act);
+  // 雨が続いて洪水になったら、洪水の分も合わせて知らせる
+  const flood = allActs(records.interventions).find((a) => a.cause === act);
+  const happened = flood ? [TYPES[type], TYPES.flood] : [TYPES[type]];
+  const total = (key) => happened.reduce((sum, t) => sum + (t[key] ?? 0), 0);
+  const effects = [
+    `発展度 ${signed(total("development"))}`,
+    `時代スコア ${signed(total("score"))}`,
+  ];
+  const loss = total("loss");
+  if (loss > 0) effects.push(`人口 −${Math.round(loss * 100)}%`);
+  const done = flood ? TYPES.rain.flood.done : TYPES[type].done;
+  return { ok: true, message: `${done}（${effects.join("・")}）` };
+}
+
+// ----- 文明への影響 -----
+
+// 文明への影響（civ.js の civilizationAt に渡す）。acts は allActs で洪水を足した記録:
+// changes は発展度の増減、scoreEvents は時代スコアの出来事、
+// boosts は人口が育ちやすい期間、losses は人口が減った出来事
+export function civEffects(acts) {
+  const effects = { changes: [], scoreEvents: [], boosts: [], losses: [] };
+  for (const act of acts) {
+    const type = TYPES[act.type];
+    if (!type) continue; // 知らない種類の記録は使わない
+    const { year } = act;
+    effects.changes.push({ start: year, end: year, amount: type.development });
+    effects.scoreEvents.push({ worldYear: year, score: type.score });
+    if (type.boost) {
+      const { years, factor } = type.boost;
+      effects.boosts.push({ start: year, end: year + years, factor });
+    }
+    if (type.loss) {
+      effects.losses.push({ worldYear: year, factor: 1 - type.loss });
+    }
+    if (type.harvest) {
+      // 実りが増えるあいだに、発展度が少しずつ上がる
+      const { after, years, development } = type.harvest;
+      const start = year + after;
+      effects.changes.push({ start, end: start + years, amount: development });
+    }
+  }
+  return effects;
+}
+
+// 起きてから世界年で after 年たったあと、years 年のあいだにある介入 type
+// （雨で畑が潤っているあいだ、洪水のあとで畑の実りが増えているあいだなど）
+export function actsWithin(acts, type, worldYear, years, after = 0) {
+  return acts.filter((act) => {
+    const age = worldYear - act.year;
+    return act.type === type && age >= after && age < after + years;
+  });
+}
+
+// すぐ起きる演出を見せている介入（起きてから、現実の時間で shownMs たっていないもの）
+export function recentActs(acts, nowMs) {
+  const { shownMs } = CONFIG.interventions;
+  return acts.filter((act) => nowMs >= act.t && nowMs - act.t < shownMs);
+}
+
+// ----- 焼けたり壊れたりした建物 -----
+
+// 介入 act で焼けたり壊れたりした建物の区画と、それぞれが建て直される世界年:
+// [{ place, rebuilt }]。町の建物は、介入の前の記録から計算した、その時の町のもの。
+// 火事は火元（現実の時刻で決める）に近い順に share の割合が焼け、
+// 洪水は水の来た所の建物が壊れる。どちらも外側から1棟ずつ建て直す
+function lostPlaces(act, acts) {
+  const { target, ruin } = TYPES[act.type];
+  const before = acts.filter((other) => other.t < act.t);
+  const civ = civilizationAt(act.year, civEffects(before));
+  const town = townAt(civ.current.era, civ.buildings);
+  let origin;
+  let lost;
+  if (target === "river") {
+    origin = placeOf(act);
+    lost = town
+      .flatMap((t) => t.places)
+      .filter((place) => inside(origin, place.u, place.v));
+  } else {
+    const { site } = nearestSite(SITES, act.u, act.v);
+    const places = town.find((t) => t.site === site)?.places ?? [];
+    if (places.length === 0) return [];
+    origin = places[act.t % places.length];
+    const count = Math.round(places.length * ruin.share);
+    lost = [...places]
+      .sort((a, b) => gap(a, origin) - gap(b, origin))
+      .slice(0, Math.min(ruin.most, Math.max(1, count)));
+  }
+  lost.sort((a, b) => gap(b, origin) - gap(a, origin));
+  return lost.map((place, k) => ({
+    place,
+    rebuilt: act.year + (ruin.years * (k + 1)) / lost.length,
+  }));
+}
+
+// 今（civ の世界年）まだ建て直されていない建物の区画と、焼いたり壊したりした介入の記録:
+// Map（区画 → 記録）。今の町にある区画だけを数える。acts は allActs で洪水を足した記録
+export function ruinsAt(acts, civ) {
+  const ruins = new Map();
+  const y = civ.worldYear;
+  const recent = acts.filter((act) => {
+    const ruin = TYPES[act.type]?.ruin;
+    return ruin && y >= act.year && y - act.year < ruin.years;
+  });
+  if (recent.length === 0) return ruins;
+  const town = townAt(civ.current.era, civ.buildings);
+  const standing = new Set(town.flatMap((t) => t.places));
+  for (const act of recent) {
+    for (const { place, rebuilt } of lostPlaces(act, acts)) {
+      if (y < rebuilt && standing.has(place)) ruins.set(place, act);
+    }
+  }
+  return ruins;
+}

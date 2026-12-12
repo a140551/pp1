@@ -1,18 +1,20 @@
 // 神の視点で見守る人類史（入口: 全体を組み立てるだけ。細かい処理はほかのファイル）
 // ・画面に見せるものは、文字も含めてすべて PixiJS の部品で作り、舞台（stage）に置く
 // ・時刻は毎フレーム Date から取る（フレーム数を足し上げて時間を進めない）
-// ・世界年は「速さの記録」と今の時刻から、毎フレーム計算し直す
+// ・世界年は「速さの記録」と今の時刻から、文明は世界年と「介入の記録」から、毎フレーム計算し直す
 import { CONFIG } from "./config.js";
 import { openRecords } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
+import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
 import { createSky } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
+import { createUi } from "./ui.js";
 import { createDebugBadge } from "./debug.js"; // 確認用（release の前に外す）
 
 async function main() {
-  // ページを開いたら、まず速さの記録を読む（なければ作る）
+  // ページを開いたら、まず記録（速さと介入）を読む（なければ作る）
   const records = openRecords(getNow().getTime());
 
   const app = new PIXI.Application();
@@ -29,6 +31,11 @@ async function main() {
   const layoutSky = createSky(app);
   const world = createWorld(app);
   const hud = createHud(app, records);
+  // 下のボタン: 選んだ介入を、大地をクリックした場所で、その時の現実の時刻に起こす
+  const ui = createUi(app, {
+    world,
+    act: (type, u, v) => intervene(records, type, u, v, getNow().getTime()),
+  });
   const layoutDebugBadge = createDebugBadge(app); // 確認用（release の前に外す）
 
   // 画面の大きさが変わったら、並べ直す。
@@ -38,20 +45,23 @@ async function main() {
     hud.layout();
     hudBottom = hud.bottom();
     layoutSky(world.layout(hudBottom));
-    layoutDebugBadge();
+    ui.layout();
+    layoutDebugBadge(hudBottom);
   }
 
   // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、
-  // 速さの記録から世界年を、世界年から文明のようすを計算して、表示を更新する
+  // 速さの記録から世界年を、世界年と介入の記録から文明のようすを計算して、表示を更新する
   function update() {
     const now = getNow();
     const nowMs = now.getTime();
     const worldYear = worldYearAt(nowMs, records.speeds);
     const rate = rateAt(nowMs, records.speeds);
-    // 介入はまだないので、発展度の増減と時代スコアの出来事は、どちらも空
-    const civ = civilizationAt(worldYear, [], []);
-    world.update({ nowMs, worldYear, civ });
-    hud.update({ now, nowMs, worldYear, rate, civ });
+    const acts = allActs(records.interventions); // 記録した介入と、雨が続いて起きた洪水
+    const civ = civilizationAt(worldYear, civEffects(acts));
+    const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
+    world.update({ nowMs, worldYear, civ, acts, ruins });
+    hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size });
+    ui.update(nowMs, civ);
     // 上の表示が下に伸びたら、並べ直して地平線を下げる
     // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）
     if (hud.bottom() > hudBottom) layout();

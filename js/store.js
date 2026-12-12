@@ -2,9 +2,10 @@
 import { CONFIG } from "./config.js";
 import { DEBUG } from "./debug.js";
 
-// 記録の形: { version, firstOpened, speeds: [{ t, rate }, …] }
+// 記録の形: { version, firstOpened, speeds: [{ t, rate }, …], interventions: [{ type, u, v, t, year }, …] }
 // ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）
 // ・speeds: 「現実の時刻 t から、倍率 rate で進んだ」という記録。時刻の順に並ぶ
+// ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t、その時の世界年 year。起きた順に並ぶ
 
 // 記録を保存するキー（確認用: 確認モードのときは別のキーにする。release の前に外す）
 const STORAGE_KEY = DEBUG ? `${CONFIG.storageKey}-debug` : CONFIG.storageKey;
@@ -32,13 +33,22 @@ function saveRecords(records) {
 export function openRecords(nowMs) {
   const saved = loadRecords();
   if (saved && Array.isArray(saved.speeds) && saved.speeds.length > 0) {
+    // 介入を作る前の記録には、介入の一覧がない
+    if (!Array.isArray(saved.interventions)) saved.interventions = [];
     return saved;
   }
   const records = {
     version: 1,
     firstOpened: nowMs,
     speeds: [{ t: CONFIG.worldStart, rate: CONFIG.standardRate }],
+    interventions: [],
   };
   saveRecords(records);
   return records;
+}
+
+// 介入を1件、記録に足して保存する
+export function addIntervention(records, intervention) {
+  records.interventions.push(intervention);
+  saveRecords(records);
 }

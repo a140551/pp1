@@ -246,6 +246,17 @@ export function sitesInEra(era) {
   return SITES.slice(0, Math.min(SITES.length, era + 1));
 }
 
+// 都市 sites のうち、点 [u, v] にいちばん近いものと、その中心からの距離（広がりを 1 とする）:
+// { site, distance }。sites が空なら null
+export function nearestSite(sites, u, v) {
+  let nearest = null;
+  for (const site of sites) {
+    const distance = siteDistance(site, u, v);
+    if (!nearest || distance < nearest.distance) nearest = { site, distance };
+  }
+  return nearest;
+}
+
 // 数 total を、都市の割合 weight に合わせて分ける。1つずつ、割合に比べていちばん
 // 足りない都市に足していくので、数が1つ増えても、ほかの都市の分は変わらない
 export function shareAmong(sites, total) {

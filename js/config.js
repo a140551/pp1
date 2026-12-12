@@ -57,6 +57,79 @@ export const CONFIG = {
   // 時代が変わったときに、画面の真ん中に出す知らせの長さ（現実のミリ秒）
   eraBannerMs: 6000,
 
+  // 神の介入（spec の表）。並べた順にボタンを置く。
+  // development は発展度、score は時代スコアの増減。color はボタンと目印の色
+  // （恵みは青と金、災いは赤）。target は起こせる場所（land: 大地のどこでも、
+  // town: 人が住む所。押した所にいちばん近い所で起きる。river: 川の近く）。
+  // ruin は建物が焼けたり壊れたりする介入（years 年かけて1棟ずつ建て直す）。look は演出の色
+  interventions: {
+    shownMs: 6000, // すぐ起きる演出を見せる長さ（現実のミリ秒）
+    townArea: 1.3, // 人が住む所で起きる介入の範囲（都市の広がりを 1 とする。この中を押すと選べる）
+    types: {
+      // 恵み
+      rain: {
+        name: "雨",
+        color: 0x7cc0f2,
+        target: "land",
+        development: 1,
+        score: 1,
+        done: "雨が降り、畑が潤った", // 起こしたときの知らせ
+        area: { u: 0.12, v: 0.08 }, // 雨の降る広さ（半径）
+        boost: { years: 5, factor: 1.5 }, // 5年間、人口が1.5倍の速さで育つ
+        // 洪水のあとから数えて、20年以内に3回目を降らせると、川があふれて洪水になる
+        flood: { count: 3, years: 20, done: "雨が降り続き、川があふれた" },
+        look: { ground: 0x1d3350, streak: 0x9fbde0, cloud: 0x8794a6 },
+      },
+      // 恵み
+      inspiration: {
+        name: "ひらめき",
+        color: 0xf2c85b,
+        target: "town",
+        development: 5,
+        score: 2,
+        done: "人々にひらめきが訪れ、次の発明が早まった",
+        look: { light: 0xfff1c2, sparkle: 0xfff7dc },
+      },
+      // 災い
+      fire: {
+        name: "火事",
+        color: 0xf08377,
+        target: "town",
+        development: -3,
+        score: -2,
+        done: "火事が起き、建物が焼けた",
+        // 町の建物の share の割合（most 棟まで）が焼け、3年かけて1棟ずつ建て直す
+        ruin: { share: 0.35, most: 12, years: 3 },
+        look: { glow: 0xff7a3d, smoke: 0x3d3836 },
+      },
+      // 災い
+      flood: {
+        name: "洪水",
+        color: 0xf08377,
+        target: "river",
+        development: -5,
+        score: -2,
+        done: "川があふれ、川沿いの建物が壊れた",
+        // 水があふれる広さ: 川岸から外へ、いちばん広い所の幅（u）と、川に沿った長さの半分（v）。
+        // 川岸からこの幅の中を押すと選べる
+        area: { u: 0.14, v: 0.12 },
+        loss: 0.15, // 人口がすぐに減る割合
+        ruin: { years: 5 }, // 水の来た所の建物が壊れ、5年かけて1棟ずつ建て直す
+        // 5年後から10年間、水の来た所の畑の実りが増え、そのあいだに発展度が少しずつ2上がる
+        harvest: { after: 5, years: 10, development: 2 },
+        look: { water: 0x6f9cc8, foam: 0xe4eef7 },
+      },
+    },
+  },
+  // 画面の下のボタン
+  ui: {
+    buttonWidth: 104, // ボタンの幅（いちばん長い名前が入らなければ広げる）
+    buttonHeight: 44,
+    gap: 8, // ボタンのあいだ
+    messageMs: 3600, // 知らせの文を出しておく長さ（現実のミリ秒）
+    error: 0xffb4a8, // 起こせなかったときの知らせの色
+  },
+
   // 文字の書体（OS に入っているものを前から順に使う）
   font: '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif',
   // 数字の幅がそろう書体（時刻の数字が左右にぶれないように）
@@ -102,6 +175,8 @@ export const CONFIG = {
       blossom: [1, 0, 0, 0], // 花の量（0〜1。春に咲き、少しずつ散る）
     },
     blossom: 0xf5b6cf, // 花の色
+    wetField: 0x2f6a34, // 雨で潤った畑に混ぜる色
+    richCrop: 0xe6c94d, // 実りが増えた畑の作物に混ぜる色（黄金色）
     farHills: 0x3a5683, // 遠くの山（季節で色を変えない）
     bank: 0x9a8763, // 川岸の土
     trunk: 0x5b4332, // 木の幹
@@ -182,6 +257,10 @@ export const CONFIG = {
       beacon: 0xff4a3d, // ビルの上の赤い灯
       smoke: 0x8e8f94, // 煙
       fire: [0xff8a2a, 0xffd25a], // 炎（外側・内側）
+      ash: 0x3b342e, // 焼け跡の灰
+      charred: 0x1c1714, // 焼け残った柱
+      mud: 0x5a4a38, // 水に流された跡の泥
+      wreck: 0x7a6650, // 壊れて残った壁や柱
       snow: 0xf4f7fb, // 屋根に積もる雪
     },
     // 人: 数 ＝ perLog × ln(人口 ÷ base) を min〜max に収める（人口が多いほど増える）

@@ -4,6 +4,7 @@
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
 import { riverAt, roadPoint, ROADS, PATCHES } from "./map.js";
+import { inArea } from "./interventions.js";
 
 const WORLD = CONFIG.world;
 const HAZE = CONFIG.color.skyBottom; // 遠くをかすませる色（地平線の空の色）
@@ -92,21 +93,35 @@ function drawRiver({ g, view, look }) {
   g.poly(riverShape(view, () => 0)).fill(look.water);
 }
 
-// 畑: 季節の色で塗り、川から外へ向かううねを並べる
-function drawField({ g, view, look }, field) {
-  const corners = field.points.map(([u, v]) => view.toScreen(u, v));
+// 畑: 季節の色で塗り、川から外へ向かううねを並べる。
+// 雨で潤っている畑（wet の雨の範囲に入る畑）は、濃く、緑がかった色にする。
+// 実りが増えている畑（rich の洪水の範囲に入る畑）は、うねを多く、作物を黄金色寄りにする
+function drawField({ g, view, look, wet, rich }, field) {
+  const n = field.points.length;
+  const u = field.points.reduce((sum, p) => sum + p[0], 0) / n;
+  const v = field.points.reduce((sum, p) => sum + p[1], 0) / n;
+  const moist = wet.some((act) => inArea(act, u, v));
+  const fertile = rich.some((act) => inArea(act, u, v));
+  const bare = 1 - look.snow * 0.7; // 雪が積もるほど、色の違いを弱める
+  const tint = (color) =>
+    moist ? mixColor(color, WORLD.wetField, 0.35 * bare) : color;
+  const fill = tint(look.field);
+  const corners = field.points.map(([pu, pv]) => view.toScreen(pu, pv));
   g.poly(corners.flatMap((p) => [p.x, p.y]))
-    .fill(look.field)
-    .stroke({ width: 1, color: mixColor(look.field, 0x000000, 0.25) });
+    .fill(fill)
+    .stroke({ width: 1, color: mixColor(fill, 0x000000, 0.25) });
   // 角は [川側の奥, 川側のまんなか, 川側の手前, 外側の手前, 外側のまんなか, 外側の奥]
   const [in0, , in1, out1, , out0] = corners;
   const lerp = (p, q, t) => [p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t];
-  for (let k = 1; k < 5; k++) {
-    g.moveTo(...lerp(in0, in1, k / 5)).lineTo(...lerp(out0, out1, k / 5));
+  const rows = fertile ? 8 : 5;
+  for (let k = 1; k < rows; k++) {
+    const t = k / rows;
+    g.moveTo(...lerp(in0, in1, t)).lineTo(...lerp(out0, out1, t));
   }
+  const crop = tint(look.crop);
   g.stroke({
     width: Math.max(1, view.size(field.points[0][1]) * 0.06),
-    color: look.crop,
+    color: fertile ? mixColor(crop, WORLD.richCrop, 0.45 * bare) : crop,
   });
 }
 
@@ -141,9 +156,10 @@ function drawRoad({ g, view, look, era }, road, from, to) {
   ]).fill(roadColor(look, era));
 }
 
-// 地面をすべて描き直す。town は都市ごとの建物の区画と畑（map.js の townAt）
-export function drawLand(g, view, look, era, town) {
-  const scene = { g, view, look, era };
+// 地面をすべて描き直す。town は都市ごとの建物の区画と畑（map.js の townAt）、
+// wet は畑を潤している雨、rich は畑の実りを増やしている洪水（interventions.js の actsWithin）
+export function drawLand(g, view, look, era, town, wet, rich) {
+  const scene = { g, view, look, era, wet, rich };
   g.clear();
   drawHills(scene);
   drawGround(scene);

@@ -246,8 +246,9 @@ export function createHud(app, records) {
     banner.alpha = fadeInOut(shown, CONFIG.eraBannerMs);
   }
 
-  // 毎フレーム: main.js が計算した「世界の今」を受け取って、表示を更新する
-  function update({ now, nowMs, worldYear, rate, civ }) {
+  // 毎フレーム: main.js が計算した「世界の今」を受け取って、表示を更新する。
+  // ruined は、まだ建て直されていない建物の数
+  function update({ now, nowMs, worldYear, rate, civ, ruined }) {
     const season = CONFIG.seasons[seasonIndex(worldYear)];
     const quality = CONFIG.qualities[civ.current.quality];
     if (quality.color !== qualityColor) {
@@ -263,7 +264,7 @@ export function createHud(app, records) {
       setText(dayText, formatDayOfYear(worldYear)),
       setText(eraText, CONFIG.eras[civ.current.era].name),
       setText(qualityText, quality.name),
-      setText(statsText, formatCivStats(civ)),
+      setText(statsText, formatCivStats(civ, ruined)),
       setText(nextText, formatNextEra(civ, rate)),
     ];
     if (setText(ringLabel, season.name)) ringLabel.style.fill = season.color;
