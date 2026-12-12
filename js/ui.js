@@ -1,15 +1,23 @@
-// 画面の下の枠: 上の段に速さのスライダー（slider.js）、下の段に介入のボタン。
+// 画面の下の枠: 上の段に速さのスライダー（slider.js）、中の段に神の力、下の段に介入のボタン。
 // 介入は、種類を選び、大地をクリックした場所で起こす。
-// ボタン・案内・知らせの文・場所の目印も、すべて PixiJS で描く。
-// 知らせの文と目印の動きは、現実の時刻（main.js が Date から取る）で決める
+// ボタン・案内・知らせの文・場所の目印・神の力の玉も、すべて PixiJS で描く。
+// 知らせの文と目印の動きと、神の力の残り時間は、現実の時刻（main.js が Date から取る）で決める
 import { CONFIG } from "./config.js";
-import { drawPanelBg, fadeInOut, hudScale, makeText, setText } from "./draw.js";
+import {
+  drawPanelBg,
+  drawPowerOrbs,
+  fadeInOut,
+  hudScale,
+  makeText,
+  setText,
+} from "./draw.js";
 import {
   INTERVENTIONS,
   TARGETS,
   outlineOf,
   placeFor,
 } from "./interventions.js";
+import { formatPower } from "./power.js";
 import { createSlider } from "./slider.js";
 
 const TYPES = CONFIG.interventions.types;
@@ -106,10 +114,22 @@ export function createUi(app, { world, act, changeRate }) {
   let pointer = null; // 最後のポインターの位置
   let pressedOnBar = false; // 押し始めた所が、下の枠の上だったか
   let messageAt = -Infinity; // 知らせを出した現実の時刻（null なら次のフレームから）
+  let powerFaith = false; // 神の力が、信仰の恵みで速くたまっているか（文字の色を変えたか）
 
   // 速さのスライダー（左端よりさらに左へ動かそうとしたときは、知らせの文を出す）
   const slider = createSlider({ changeRate, warn: (text) => say(text, false) });
   bar.addChild(slider.view);
+
+  // 神の力の段: 「神の力」の字、力の玉、次の1つがたまるまでの現実の残り時間
+  const powerRow = new PIXI.Container();
+  const powerLabel = makeText({ fontSize: 15, fontWeight: "bold" });
+  powerLabel.text = "神の力";
+  const orbs = new PIXI.Graphics();
+  const powerText = makeText({ fontSize: 14, fill: CONFIG.color.subText });
+  powerLabel.anchor.set(0, 0.5);
+  powerText.anchor.set(0, 0.5);
+  powerRow.addChild(powerLabel, orbs, powerText);
+  bar.addChild(powerRow);
 
   const buttons = INTERVENTIONS.map((type) => {
     const { name, color } = TYPES[type];
@@ -219,10 +239,23 @@ export function createUi(app, { world, act, changeRate }) {
     const w = buttonWidth;
     const { margin } = CONFIG.hud;
     const screen = app.screen;
-    // 上の段にスライダー、下の段にボタン（スライダーの幅は、ボタンの並びの幅にそろえる）
+    // 上の段にスライダー、中の段に神の力、下の段にボタン
+    // （スライダーの幅は、ボタンの並びの幅にそろえる）
     const rowWidth = buttons.length * w + (buttons.length - 1) * gap;
     slider.view.position.set(PADDING + 4, PADDING + 4);
-    const buttonsTop = slider.view.y + slider.layout(rowWidth - 8) + rowGap;
+    const powerTop = slider.view.y + slider.layout(rowWidth - 8) + rowGap;
+    const powerHeight = Math.max(
+      powerLabel.height,
+      CONFIG.power.orb.radius * 2 + 4,
+    );
+    powerRow.position.set(PADDING + 4, powerTop);
+    powerLabel.position.set(0, powerHeight / 2);
+    orbs.position.set(powerLabel.width + 12, powerHeight / 2);
+    powerText.position.set(
+      orbs.x + drawPowerOrbs(orbs, 0, 0) + 14,
+      powerHeight / 2,
+    );
+    const buttonsTop = powerTop + powerHeight + rowGap;
     buttons.forEach(({ button }, i) => {
       button.position.set(PADDING + i * (w + gap), buttonsTop);
     });
@@ -261,10 +294,26 @@ export function createUi(app, { world, act, changeRate }) {
       .stroke({ width: 2, color, alpha: 0.85 * pulse });
   }
 
-  // 毎フレーム: スライダー・案内・知らせ・目印を、現実の時刻 nowMs と、
-  // 速さの記録どおりの今の倍率 rate と、今の文明 civ に合わせる
-  function update(nowMs, civ, rate) {
+  // 毎フレーム: スライダー・神の力・案内・知らせ・目印を、現実の時刻 nowMs と、
+  // 速さの記録どおりの今の倍率 rate と、今の文明 civ と、今の神の力 power（power.js）に合わせる
+  function update(nowMs, civ, rate, power) {
     slider.update(nowMs, rate);
+    const glow =
+      0.5 + 0.5 * Math.sin((nowMs / CONFIG.power.pulseMs) * Math.PI * 2);
+    drawPowerOrbs(orbs, power.amount, glow);
+    setText(powerText, formatPower(power, nowMs));
+    // 信仰の恵みで速くたまっているあいだは、善い神の色で出す
+    // （色を変えると文字を描き直すので、変わったときだけ変える）
+    if (power.faith !== powerFaith) {
+      powerFaith = power.faith;
+      powerText.style.fill = powerFaith
+        ? CONFIG.faith.colors.good
+        : CONFIG.color.subText;
+    }
+    // 力が1つもないあいだは、介入のボタンを暗くする（選ぶことはできる。
+    // 大地を押すと、力が足りないことと、次の力までの残り時間を知らせる）
+    const alpha = power.count < 1 ? UI.emptyAlpha : 1;
+    for (const { button } of buttons) button.alpha = alpha;
     if (messageAt === null) messageAt = nowMs;
     message.alpha = fadeInOut(nowMs - messageAt, UI.messageMs);
     message.visible = message.alpha > 0;

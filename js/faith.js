@@ -54,20 +54,31 @@ export function faithAt(y, acts) {
   };
 }
 
-// 人々が神を恐れているあいだ（評判が −40 以下のあいだ）: [{ start, end }]（世界年）。
-// 介入のあと評判は 0 へ近づくので、−40 より上に戻る世界年は計算で求まる
-// （value × 0.5^(年数 ÷ 50) ＝ −40 を解く）。次の介入が先なら、そこで区切る
-export function fearSpans(acts) {
+// 評判が limit を越えているあいだ（limit が正なら limit 以上、負なら limit 以下）:
+// [{ start, end }]（世界年）。介入のあと評判は 0 へ近づくので、limit の内側に戻る世界年は
+// 計算で求まる（value × 0.5^(年数 ÷ 50) ＝ limit を解く）。次の介入が先なら、そこで区切る
+function spansBeyond(acts, limit) {
   const steps = reputationSteps(acts);
   const spans = [];
   steps.forEach((step, i) => {
-    if (step.value > FAITH.fear) return;
-    const years = FAITH.halfLife * Math.log2(step.value / FAITH.fear);
+    if (step.value / limit < 1) return;
+    const years = FAITH.halfLife * Math.log2(step.value / limit);
     const next = steps[i + 1];
     const end = Math.min(step.year + years, next ? next.year : Infinity);
     if (end > step.year) spans.push({ start: step.year, end });
   });
   return spans;
+}
+
+// 人々が神を恐れているあいだ（評判が −40 以下のあいだ）: [{ start, end }]（世界年）
+export function fearSpans(acts) {
+  return spansBeyond(acts, FAITH.fear);
+}
+
+// 宗教があり、評判が +40 以上のあいだ: [{ start, end }]（世界年）。
+// 宗教は評判が初めて +40 以上になった介入で生まれるので、+40 以上のあいだには必ず宗教がある
+export function goodSpans(acts) {
+  return spansBeyond(acts, FAITH.good);
 }
 
 // 世界年 y の評判（steps は reputationSteps の結果。y ちょうどの介入も数える）
