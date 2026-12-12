@@ -117,7 +117,7 @@ export function createWorld(app) {
   let look = null; // 今の季節の色
   let era = HUNTING; // 今の時代
   let town = []; // 都市ごとの建物の区画と畑
-  let ruins = new Map(); // 焼け跡の区画（→ 焼いた介入の記録）
+  let ruins = new Map(); // 焼けたり壊れたりした建物の区画（→ その介入の記録）
   let drawnKey = null; // 描いてある「季節の段階・時代・建物の数」
   let crowdKey = null; // 作ってある「時代・人の数」
   let fixtures = []; // 地面の上の動かないもの
@@ -279,7 +279,16 @@ export function createWorld(app) {
         const s = buildingSize(place.v);
         const { seed, r } = place;
         if (ruins.has(place)) {
-          drawRuin(addFixture(y), { era, x, y, s, seed, snow: look.snow });
+          const cause = ruins.get(place).type; // 焼けたか、水に流されたか
+          drawRuin(addFixture(y), {
+            era,
+            x,
+            y,
+            s,
+            seed,
+            cause,
+            snow: look.snow,
+          });
           return;
         }
         const building = { era, index, x, y, s, seed, r, extra };
@@ -316,25 +325,28 @@ export function createWorld(app) {
     movePeople(people, view, nowMs);
   }
 
-  // 毎フレーム: 季節が1段階進んだか、時代か建物の数か、潤っている畑か焼け跡が変わったら
-  // 描き直し、人の数が変わったら人を作り直す。そのあと、動くものを動かす。
-  // acts は介入の記録、burnt は焼け跡（interventions.js の ruinsAt）
-  function update({ nowMs, worldYear, civ, acts, ruins: burnt }) {
+  // 毎フレーム: 季節が1段階進んだか、時代か建物の数か、潤ったり実りが増えたりしている畑か、
+  // 焼けたり壊れたりした建物が変わったら描き直し、人の数が変わったら人を作り直す。
+  // そのあと、動くものを動かす。acts は介入の記録（interventions.js の allActs）、
+  // lost は焼けたり壊れたりした建物（interventions.js の ruinsAt）
+  function update({ nowMs, worldYear, civ, acts, ruins: lost }) {
     if (!view) return;
     const step = Math.floor(yearProgress(worldYear) * WORLD.seasonSteps);
-    const { years } = CONFIG.interventions.types.rain.boost;
-    const wet = actsWithin(acts, "rain", worldYear, years);
-    const wetKey = wet.map((act) => act.t).join(",");
-    const ruinKey = [...burnt.keys()].map((place) => place.seed).join(",");
-    const key = `${step} ${civ.current.era} ${civ.buildings} ${wetKey} ${ruinKey}`;
+    const { rain, flood } = CONFIG.interventions.types;
+    const wet = actsWithin(acts, "rain", worldYear, rain.boost.years);
+    const { after, years } = flood.harvest;
+    const rich = actsWithin(acts, "flood", worldYear, years, after);
+    const fieldKey = [...wet, ...rich].map((a) => a.type + a.t).join(",");
+    const ruinKey = [...lost.keys()].map((place) => place.seed).join(",");
+    const key = `${step} ${civ.current.era} ${civ.buildings} ${fieldKey} ${ruinKey}`;
     if (key !== drawnKey) {
       drawnKey = key;
       // 段階のまんなかの色で描く
       look = seasonLook((step + 0.5) / WORLD.seasonSteps);
       era = civ.current.era;
       town = townAt(era, civ.buildings);
-      ruins = burnt;
-      drawLand(land, view, look, era, town, wet);
+      ruins = lost;
+      drawLand(land, view, look, era, town, wet, rich);
       buildThings();
     }
     const crowd = peopleCount(civ.population);

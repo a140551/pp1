@@ -6,7 +6,7 @@ import { CONFIG } from "./config.js";
 import { openRecords } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
-import { civEffects, intervene, ruinsAt } from "./interventions.js";
+import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
 import { createSky } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
@@ -56,9 +56,9 @@ async function main() {
     const nowMs = now.getTime();
     const worldYear = worldYearAt(nowMs, records.speeds);
     const rate = rateAt(nowMs, records.speeds);
-    const acts = records.interventions;
+    const acts = allActs(records.interventions); // 記録した介入と、雨が続いて起きた洪水
     const civ = civilizationAt(worldYear, civEffects(acts));
-    const ruins = ruinsAt(acts, civ); // 焼けて、まだ建て直されていない建物
+    const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
     world.update({ nowMs, worldYear, civ, acts, ruins });
     hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size });
     ui.update(nowMs, civ);

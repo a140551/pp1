@@ -60,7 +60,8 @@ export const CONFIG = {
   // 神の介入（spec の表）。並べた順にボタンを置く。
   // development は発展度、score は時代スコアの増減。color はボタンと目印の色
   // （恵みは青と金、災いは赤）。target は起こせる場所（land: 大地のどこでも、
-  // town: 人が住む所。押した所にいちばん近い所で起きる）。look は演出の色
+  // town: 人が住む所。押した所にいちばん近い所で起きる。river: 川の近く）。
+  // ruin は建物が焼けたり壊れたりする介入（years 年かけて1棟ずつ建て直す）。look は演出の色
   interventions: {
     shownMs: 6000, // すぐ起きる演出を見せる長さ（現実のミリ秒）
     townArea: 1.3, // 人が住む所で起きる介入の範囲（都市の広がりを 1 とする。この中を押すと選べる）
@@ -75,6 +76,8 @@ export const CONFIG = {
         done: "雨が降り、畑が潤った", // 起こしたときの知らせ
         area: { u: 0.12, v: 0.08 }, // 雨の降る広さ（半径）
         boost: { years: 5, factor: 1.5 }, // 5年間、人口が1.5倍の速さで育つ
+        // 洪水のあとから数えて、20年以内に3回目を降らせると、川があふれて洪水になる
+        flood: { count: 3, years: 20, done: "雨が降り続き、川があふれた" },
         look: { ground: 0x1d3350, streak: 0x9fbde0, cloud: 0x8794a6 },
       },
       // 恵み
@@ -95,9 +98,26 @@ export const CONFIG = {
         development: -3,
         score: -2,
         done: "火事が起き、建物が焼けた",
-        // 町の建物の share の割合（most 棟まで）が焼け、years 年かけて1棟ずつ建て直す
-        burn: { share: 0.35, most: 12, years: 3 },
+        // 町の建物の share の割合（most 棟まで）が焼け、3年かけて1棟ずつ建て直す
+        ruin: { share: 0.35, most: 12, years: 3 },
         look: { glow: 0xff7a3d, smoke: 0x3d3836 },
+      },
+      // 災い
+      flood: {
+        name: "洪水",
+        color: 0xf08377,
+        target: "river",
+        development: -5,
+        score: -2,
+        done: "川があふれ、川沿いの建物が壊れた",
+        // 水があふれる広さ: 川岸から外へ、いちばん広い所の幅（u）と、川に沿った長さの半分（v）。
+        // 川岸からこの幅の中を押すと選べる
+        area: { u: 0.14, v: 0.12 },
+        loss: 0.15, // 人口がすぐに減る割合
+        ruin: { years: 5 }, // 水の来た所の建物が壊れ、5年かけて1棟ずつ建て直す
+        // 5年後から10年間、水の来た所の畑の実りが増え、そのあいだに発展度が少しずつ2上がる
+        harvest: { after: 5, years: 10, development: 2 },
+        look: { water: 0x6f9cc8, foam: 0xe4eef7 },
       },
     },
   },
@@ -156,6 +176,7 @@ export const CONFIG = {
     },
     blossom: 0xf5b6cf, // 花の色
     wetField: 0x2f6a34, // 雨で潤った畑に混ぜる色
+    richCrop: 0xe6c94d, // 実りが増えた畑の作物に混ぜる色（黄金色）
     farHills: 0x3a5683, // 遠くの山（季節で色を変えない）
     bank: 0x9a8763, // 川岸の土
     trunk: 0x5b4332, // 木の幹
@@ -238,6 +259,8 @@ export const CONFIG = {
       fire: [0xff8a2a, 0xffd25a], // 炎（外側・内側）
       ash: 0x3b342e, // 焼け跡の灰
       charred: 0x1c1714, // 焼け残った柱
+      mud: 0x5a4a38, // 水に流された跡の泥
+      wreck: 0x7a6650, // 壊れて残った壁や柱
       snow: 0xf4f7fb, // 屋根に積もる雪
     },
     // 人: 数 ＝ perLog × ln(人口 ÷ base) を min〜max に収める（人口が多いほど増える）

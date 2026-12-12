@@ -415,9 +415,13 @@ export function drawBuilding(g, b) {
   return tower(g, b);
 }
 
-// 焼け跡（焼けて、まだ建て直されていない建物）: 焦げた土台と、焼け残った柱・崩れた梁・灰。
+// 焼けたり壊れたりして、まだ建て直されていない建物の跡: 土台と、残った柱・崩れた梁・がれき。
+// cause が "flood"（水に流された）なら泥と壊れた壁、そうでなければ（火事）焦げた灰と柱。
 // 土台の大きさは、その時代の建物に合わせる
-export function drawRuin(g, { era, x, y, s, seed, snow }) {
+export function drawRuin(g, { era, x, y, s, seed, cause, snow }) {
+  const flooded = cause === "flood";
+  const ground = flooded ? P.mud : P.ash;
+  const remains = flooded ? P.wreck : P.charred;
   const wide = era === HUNTING ? 0.42 : era >= INDUSTRY ? 0.56 : 0.5;
   const w = s * wide;
   const d = s * 0.5;
@@ -430,17 +434,17 @@ export function drawRuin(g, { era, x, y, s, seed, snow }) {
     [x0 + w + sx, y + sy],
     [x0 + sx, y + sy],
   ];
-  g.poly(corners.flat()).fill(P.ash);
+  g.poly(corners.flat()).fill(ground);
   snowOn(g, corners.flat(), snow * 0.7);
-  // 灰の山
+  // 灰やがれきの山
   for (let i = 0; i < 4; i++) {
     const t = hash(seed, i, 4);
     const k = hash(seed, i, 5);
     g.ellipse(x0 + w * t + sx * k, y + sy * k, s * 0.08, s * 0.035).fill(
-      lighter(P.ash, 0.25),
+      lighter(ground, 0.25),
     );
   }
-  // 焼け残った柱（奥の角から描く。いくつかは焼け落ちている）と、崩れて斜めになった梁
+  // 残った柱（奥の角から描く。いくつかは倒れている）と、崩れて斜めになった梁
   for (const i of [3, 2, 0, 1]) {
     if (hash(seed, i, 1) < 0.3) continue;
     const [px, py] = corners[i];
@@ -451,7 +455,7 @@ export function drawRuin(g, { era, x, y, s, seed, snow }) {
     x0 + w * 0.75 + sx * 0.5,
     y + sy * 0.5 - s * 0.2,
   );
-  g.stroke({ width: Math.max(1.2, s * 0.055), color: P.charred, cap: "round" });
+  g.stroke({ width: Math.max(1.2, s * 0.055), color: remains, cap: "round" });
 }
 
 // 城壁の一部。points は足もとの点 { x, y, h（壁の高さ）, s } の並び。

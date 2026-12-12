@@ -3,7 +3,12 @@
 // 知らせの文と目印の動きは、現実の時刻（main.js が Date から取る）で決める
 import { CONFIG } from "./config.js";
 import { drawPanelBg, fadeInOut, hudScale, makeText, setText } from "./draw.js";
-import { INTERVENTIONS, TARGETS, placeFor } from "./interventions.js";
+import {
+  INTERVENTIONS,
+  TARGETS,
+  outlineOf,
+  placeFor,
+} from "./interventions.js";
 
 const TYPES = CONFIG.interventions.types;
 const UI = CONFIG.ui;
@@ -56,6 +61,18 @@ const ICONS = {
   fire(g, s, color) {
     flame(g, s, 1, 0).fill(color);
     flame(g, s, 0.5, s * 0.16).fill(CONFIG.world.palette.fire[1]);
+  },
+  // 3本の波
+  flood(g, s, color) {
+    for (const row of [-0.28, 0.02, 0.32]) {
+      for (let i = 0; i <= 16; i++) {
+        const x = s * (-0.45 + (0.9 * i) / 16);
+        const y = s * (row + 0.08 * Math.sin((i / 16) * Math.PI * 3));
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+    }
+    g.stroke({ width: Math.max(1.5, s * 0.1), color, cap: "round" });
   },
 };
 
@@ -206,7 +223,8 @@ export function createUi(app, { world, act }) {
   }
 
   // 場所の目印: 今クリックしたら選んでいる介入が起きる範囲を描く（ゆっくり明滅する）。
-  // 人が住む所で起きる介入は、その所を囲む。era は今の時代
+  // 人が住む所で起きる介入はその所を囲み、川で起きる介入は水があふれる所を囲む。
+  // era は今の時代
   function drawMarker(nowMs, era) {
     marker.clear();
     if (!selected || !pointer || onBar(pointer)) return;
@@ -214,12 +232,10 @@ export function createUi(app, { world, act }) {
     const place = point && placeFor(selected, point.u, point.v, era);
     if (!place) return;
     const { color } = TYPES[selected];
-    const center = world.toScreen(place.u, place.v);
-    const side = world.toScreen(place.u + place.rx, place.v);
-    const front = world.toScreen(place.u, place.v + place.ry);
+    const outline = outlineOf(place).map(([u, v]) => world.toScreen(u, v));
     const pulse = 0.75 + 0.25 * Math.sin(nowMs / 250);
     marker
-      .ellipse(center.x, center.y, side.x - center.x, front.y - center.y)
+      .poly(outline)
       .fill({ color, alpha: 0.12 * pulse })
       .stroke({ width: 2, color, alpha: 0.85 * pulse });
   }

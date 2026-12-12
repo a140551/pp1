@@ -4,16 +4,19 @@
 import { CONFIG } from "./config.js";
 import { fadeInOut } from "./draw.js";
 import { drawFlames, hash } from "./buildings.js";
-import { placeOf } from "./interventions.js";
+import { outlineOf, placeOf } from "./interventions.js";
+import { riverAt } from "./map.js";
 
 const TYPES = CONFIG.interventions.types;
 
-// 介入 act の範囲を、画面の上の中心 center と半径 rx・ry にする
+// 介入 act の範囲 place（地図の上）を、画面の上の中心 center と半径 rx・ry にする
 // （s は奥行きに合わせた大きさの目安）
 function screenArea(view, act) {
   const place = placeOf(act);
   const center = view.toScreen(place.u, place.v);
   return {
+    view,
+    place,
     center,
     rx: view.toScreen(place.u + place.rx, place.v).x - center.x,
     ry: view.toScreen(place.u, place.v + place.ry).y - center.y,
@@ -161,11 +164,52 @@ function drawFire(g, { center, rx, ry, lost }, { alpha, nowMs }) {
   }
 }
 
+// 洪水: 川があふれて、水が両岸の外へ広がり（1.5秒）、下流へ波が流れる。
+// 壊れた建物（lost）の所では、水しぶきが上がる
+function drawFlood(g, { view, place, s, lost }, { alpha, age, nowMs }) {
+  const { look } = TYPES.flood;
+  const grow = Math.min(1, age / 1500);
+  const outline = outlineOf(place, grow).map(([u, v]) => view.toScreen(u, v));
+  g.poly(outline).fill({ color: look.water, alpha: 0.75 * alpha });
+  // 波（上流から下流へ、2.4秒で流れる）
+  for (let i = 0; i < 28; i++) {
+    const t = ((nowMs / 2400 + hash(i, 9)) % 1) * 2 - 1;
+    const v = place.v + t * place.ry;
+    if (v < 0 || v > 1) continue;
+    const river = riverAt(v);
+    const reach = river.half + place.rx * grow * Math.sqrt(1 - t * t);
+    const across = (hash(i, 10) * 2 - 1) * reach * 0.8;
+    const { x, y } = view.toScreen(river.u + across, v);
+    const w = view.size(v) * 0.3;
+    g.moveTo(x - w, y).quadraticCurveTo(x, y - w * 0.45, x + w, y);
+  }
+  g.stroke({
+    width: Math.max(1, s * 0.05),
+    color: look.foam,
+    alpha: 0.7 * alpha,
+  });
+  // 水しぶき（0.9秒ごとに輪が広がる）
+  for (const b of lost) {
+    const k = ((nowMs + b.seed * 1e4) / 900) % 1;
+    g.ellipse(b.x, b.y, b.s * (0.25 + 0.6 * k), b.s * (0.1 + 0.25 * k)).stroke({
+      width: Math.max(1, b.s * 0.06),
+      color: look.foam,
+      alpha: 0.9 * (1 - k) * alpha,
+    });
+  }
+}
+
 // 介入の種類ごとの演出
-const DRAW = { rain: drawRain, inspiration: drawInspiration, fire: drawFire };
+const DRAW = {
+  rain: drawRain,
+  inspiration: drawInspiration,
+  fire: drawFire,
+  flood: drawFlood,
+};
 
 // 起きてすぐの介入の演出を、すべて描き直す（acts は interventions.js の recentActs）。
-// ruins は焼け跡（interventions.js の ruinsAt）で、その介入で焼けた建物の所に演出を出す
+// ruins は焼けたり壊れたりした建物（interventions.js の ruinsAt）で、
+// その介入で焼けたり壊れたりした建物の所に演出を出す
 export function drawEffects(g, view, acts, nowMs, ruins) {
   g.clear();
   for (const act of acts) {
@@ -173,7 +217,7 @@ export function drawEffects(g, view, acts, nowMs, ruins) {
     if (!draw) continue; // 演出のない種類
     const age = nowMs - act.t;
     const alpha = fadeInOut(age, CONFIG.interventions.shownMs);
-    // その介入で焼けた建物の、画面の上の位置（奥から順に）
+    // その介入で焼けたり壊れたりした建物の、画面の上の位置（奥から順に）
     const lost = [];
     for (const [place, cause] of ruins) {
       if (cause !== act) continue;
