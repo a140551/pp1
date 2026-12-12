@@ -303,12 +303,12 @@ export function createUi(
 
   // 場所の目印: 今クリックしたら選んでいる介入が起きる範囲を描く（ゆっくり明滅する）。
   // 人が住む所で起きる介入はその所を囲み、川で起きる介入は水があふれる所を囲む。
-  // look は今の大地の見た目
-  function drawMarker(nowMs, look) {
+  // civ は今の文明
+  function drawMarker(nowMs, civ) {
     marker.clear();
     if (!selected || !pointer || onBar(pointer)) return;
     const point = world.toMap(pointer.x, pointer.y);
-    const place = point && placeFor(selected, point.u, point.v, look);
+    const place = point && placeFor(selected, point.u, point.v, civ);
     if (!place) return;
     const { color } = TYPES[selected];
     const outline = outlineOf(place).map(([u, v]) => world.toScreen(u, v));
@@ -352,7 +352,7 @@ export function createUi(
     }
     const above = hint.visible ? hint.height + 6 : 0;
     message.position.set(app.screen.width / 2, hint.y - above);
-    drawMarker(nowMs, civ.look);
+    drawMarker(nowMs, civ);
     // ポインターの形: ドラッグしているあいだはつかんだ手、介入を選んでいるあいだは十字、
     // それ以外は開いた手（ドラッグで世界を動かせることを見せる）
     let cursor = selected ? "crosshair" : "grab";

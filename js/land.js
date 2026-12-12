@@ -1,22 +1,24 @@
-// 大地の見た目: 地面・山・森・川・畑・道と、川のきらめきを描く。
+// 大地の見た目: はじまりの土地の地面・山・森と、川・畑・道と、川のきらめきを描く
+// （大陸の海と、遠くから見るときの地面・森・山は continent.js）。
 // 地面・山・森・川は、地形（planet.js）から一度だけ描く。季節で変わる色（大地・木の葉・川）は、
 // 灰色の濃淡で描いておき、季節の色を掛け合わせて（tint）変える（描き直さない）。
 // 畑と道は、時代（era）や季節の色（look）が変わったときに描き直す。
 // 位置は世界の座標（カメラで動かす前）。view は地図の座標を世界の座標に直す関数を持つ（world.js）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
-import { riverAt, roadPoint, ROADS } from "./map.js";
+import { RIVERS, riverAt, roadPoint } from "./map.js";
 import { inArea } from "./interventions.js";
 
 const WORLD = CONFIG.world;
 const REGION = WORLD.region;
+const CONTINENT = WORLD.continent;
 
 // 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const FARMING = 1; // 畑
 const CITY = 2; // 道
 
 // 明るさ k（0〜1）の灰色。季節の色を掛けると、その色を k の明るさにしたものになる
-function grey(k) {
+export function grey(k) {
   const c = Math.round(255 * Math.min(1, Math.max(0, k)));
   return (c << 16) | (c << 8) | c;
 }
@@ -34,22 +36,22 @@ function extentRect() {
 
 // ----- 地面と川（一度だけ描く） -----
 
-// Graphics g をぼかして、描く範囲の大きさの絵（テクスチャ）にし、絵を貼った部品（Sprite）を返す。
-// 半透明の丸をたくさん重ねた地面は、毎フレーム塗ると重いので、一度だけ絵にしておく
-// （ぼんやりした模様なので、粗い絵でよい。細かさとぼかしの強さは config の terrain）
-function bake(renderer, g) {
-  const frame = extentRect();
-  g.filters = [
-    new PIXI.BlurFilter({
-      strength: WORLD.terrain.blur,
-      quality: 4,
-      resolution: WORLD.terrain.bake,
-    }),
-  ];
+// Graphics g をぼかして、範囲 frame（世界の座標。省くと描く範囲）の大きさの絵（テクスチャ）にし、
+// 絵を貼った部品（Sprite）を返す。半透明の丸をたくさん重ねた地面は、毎フレーム塗ると重いので、
+// 一度だけ絵にしておく（ぼんやりした模様なので、粗い絵でよい）。
+// resolution は絵の細かさ、blur はぼかす強さ（省くと config の terrain の bake と blur）
+export function bake(
+  renderer,
+  g,
+  frame = extentRect(),
+  resolution = WORLD.terrain.bake,
+  blur = WORLD.terrain.blur,
+) {
+  g.filters = [new PIXI.BlurFilter({ strength: blur, quality: 4, resolution })];
   const texture = renderer.generateTexture({
     target: g,
     frame: new PIXI.Rectangle(frame.x, frame.y, frame.width, frame.height),
-    resolution: WORLD.terrain.bake,
+    resolution,
   });
   g.destroy();
   const sprite = new PIXI.Sprite(texture);
@@ -59,20 +61,22 @@ function bake(renderer, g) {
   return sprite;
 }
 
-// 地面（季節の色を掛ける）と、乾いた草のまだら（雪が積もると隠す）と、山のふもとの岩肌
-// （季節で変えない）を、絵にして返す: { ground, dry, rocks }。
-// 地面は少し暗い灰色で塗り、その上に明るい所と暗い所のまだらを重ねる
+// はじまりの土地の、地面のまだら（季節の色を掛ける）と、乾いた草のまだら（雪が積もると隠す）と、
+// 山のふもとの岩肌（季節で変えない）を、絵にして返す: { ground, dry, rocks }。
+// 地面の下塗り（少し暗い灰色）は大陸の地面（continent.js）にまかせ、ここでは明るい所と暗い所の
+// まだらだけを描く。描く範囲の端で切れるまだらは描かない（大陸の地面のまだらと、境目なくつなぐ）
 export function makeGround(renderer, nature) {
   const ground = new PIXI.Graphics();
   const dry = new PIXI.Graphics();
   const rocks = new PIXI.Graphics();
-  // ぼかすと端が薄くなるので、描く範囲より少し広く塗る
   const { x, y, width, height } = extentRect();
-  const pad = WORLD.terrain.blur * 4;
-  ground
-    .rect(x - pad, y - pad, width + pad * 2, height + pad * 2)
-    .fill(grey(0.88));
-  for (const p of nature.patches) {
+  const pad = WORLD.terrain.blur * 2;
+  const inside = (p) =>
+    p.x - p.r - pad > x &&
+    p.x + p.r + pad < x + width &&
+    p.y - p.r - pad > y &&
+    p.y + p.r + pad < y + height;
+  for (const p of nature.patches.filter(inside)) {
     const color = grey(0.88 + 0.12 * p.tone);
     ground.ellipse(p.x, p.y, p.r, p.r * 0.75).fill({ color, alpha: 0.7 });
     if (p.dry > 0.05) {
@@ -93,34 +97,44 @@ export function makeGround(renderer, nature) {
   };
 }
 
-// 川の形（両岸の点を並べた多角形。世界の座標）。extra(v) の分だけ太らせる
-function riverShape(extra) {
-  const { width, height, extent } = REGION;
-  const [top, bottom] = [extent.v[0] - 0.02, extent.v[1] + 0.02];
+// 川 river が流れている上下の範囲 [源, 海に注ぐ所]（大陸を描く範囲の中）
+function riverSpan(river) {
+  const [top, bottom] = CONTINENT.extent.v;
+  return [Math.max(top, river.source), Math.min(bottom, river.mouth)];
+}
+
+// 川 river の形（両岸の点を並べた多角形。世界の座標）。extra(at) の分だけ太らせる
+// （at は riverAt の戻り値）
+function riverShape(river, extra) {
+  const { width, height } = REGION;
+  const [top, bottom] = riverSpan(river);
+  const steps = Math.ceil((bottom - top) * 90);
   const left = [];
   const right = [];
-  for (let i = 0; i <= 160; i++) {
-    const v = top + ((bottom - top) * i) / 160;
-    const river = riverAt(v);
-    const half = river.half + extra(v);
-    left.push((river.u - half) * width, v * height);
-    right.unshift((river.u + half) * width, v * height);
+  for (let i = 0; i <= steps; i++) {
+    const v = top + ((bottom - top) * i) / steps;
+    const at = riverAt(v, river);
+    const half = at.half + extra(at);
+    left.push((at.u - half) * width, v * height);
+    right.unshift((at.u + half) * width, v * height);
   }
   return [...left, ...right];
 }
 
-// 川: 岸の土（季節の色を混ぜた色を掛ける）と、水（季節の色を掛ける。まんなかは深く、少し暗い）
+// すべての川: 岸の土（季節の色を混ぜた色を掛ける）と、水（季節の色を掛ける。まんなかは深く、少し暗い）
 export function drawRiver(bank, water) {
-  bank.poly(riverShape(() => 0.006)).fill(0xffffff);
-  water.poly(riverShape(() => 0)).fill(0xffffff);
-  water.poly(riverShape((v) => -riverAt(v).half * 0.55)).fill(grey(0.86));
+  for (const river of RIVERS) {
+    bank.poly(riverShape(river, () => 0.006)).fill(0xffffff);
+    water.poly(riverShape(river, () => 0)).fill(0xffffff);
+    water.poly(riverShape(river, (at) => -at.half * 0.55)).fill(grey(0.86));
+  }
 }
 
 // ----- 山と森（一度だけ描く） -----
 
 // 山: 日の当たる左の面と、影の右の面。高い山の頂には雪（一年中残る）。
 // 地面に落ちる影は under に描く
-function drawPeak(g, under, p) {
+export function drawPeak(g, under, p) {
   const { rock, peakSnow } = WORLD;
   const apex = [p.x + p.w * p.lean, p.y - p.h];
   const left = [p.x - p.w, p.y];
@@ -174,26 +188,38 @@ function drawConifer(g, snow, tree) {
 
 // 広葉樹の葉（季節の色を掛ける）: 影の側・まんなか・日の当たる所の3つの丸。
 // 花は blossom に、冬に積もる雪は frost に描く
-function drawBroadleaf(canopy, blossom, frost, tree) {
+// rough が true なら、丸を角の少ない多角形で描く（たくさんの木を軽く描く）
+function drawBroadleaf(canopy, blossom, frost, tree, rough) {
   const s = REGION.unit * tree.size;
   const { x, y } = tree;
   const tone = 0.08 * tree.tone;
-  canopy.circle(x + s * 0.13, y - s * 0.6, s * 0.34).fill(grey(0.64 + tone));
-  canopy.circle(x - s * 0.04, y - s * 0.72, s * 0.36).fill(grey(0.86 + tone));
-  canopy.circle(x - s * 0.15, y - s * 0.84, s * 0.17).fill(grey(1));
-  frost
-    .ellipse(x - s * 0.06, y - s * 0.84, s * 0.24, s * 0.15)
-    .fill(WORLD.palette.snow);
+  const round = (g, cx, cy, rx, ry, sides) =>
+    rough
+      ? g.poly(ringPoints(cx, cy, rx, ry, sides))
+      : g.ellipse(cx, cy, rx, ry);
+  const crown = (cx, cy, r) => round(canopy, cx, cy, r, r, 10);
+  crown(x + s * 0.13, y - s * 0.6, s * 0.34).fill(grey(0.64 + tone));
+  crown(x - s * 0.04, y - s * 0.72, s * 0.36).fill(grey(0.86 + tone));
+  crown(x - s * 0.15, y - s * 0.84, s * 0.17).fill(grey(1));
+  round(frost, x - s * 0.06, y - s * 0.84, s * 0.24, s * 0.15, 8).fill(
+    WORLD.palette.snow,
+  );
   for (let k = 0; k < 4; k++) {
     const a = tree.tone * 6 + k * 1.7;
-    blossom
-      .circle(
-        x - s * 0.04 + Math.cos(a) * s * 0.22,
-        y - s * 0.72 + Math.sin(a) * s * 0.2,
-        s * 0.08,
-      )
-      .fill(WORLD.blossom);
+    const bx = x - s * 0.04 + Math.cos(a) * s * 0.22;
+    const by = y - s * 0.72 + Math.sin(a) * s * 0.2;
+    round(blossom, bx, by, s * 0.08, s * 0.08, 5).fill(WORLD.blossom);
   }
+}
+
+// 中心 (cx, cy)・半径 rx, ry の楕円に沿った、sides 個の角の点（[x, y, x, y, …]）
+function ringPoints(cx, cy, rx, ry, sides) {
+  const points = [];
+  for (let k = 0; k < sides; k++) {
+    const a = (2 * Math.PI * k) / sides;
+    points.push(cx + rx * Math.cos(a), cy + ry * Math.sin(a));
+  }
+  return points;
 }
 
 // 木と山を描き直す（大地の見た目 look が変わったときだけ）。layers は描く所:
@@ -201,15 +227,22 @@ function drawBroadleaf(canopy, blossom, frost, tree) {
 // snow（針葉樹に積もる雪。冬だけ見せる）、canopy（広葉樹の葉。季節の色を掛ける）、
 // blossom（花。春だけ見せる）、frost（広葉樹に積もる雪。冬だけ見せる）。nature は planet.js の natureOf。
 // 人が住む所が広がって切り開かれた所の木（tree.cleared が look 以下）は描かない
-export function drawNature(layers, nature, look) {
+// rough が true なら、丸を角の少ない多角形で描く（大陸の区画の、たくさんの木を軽く描く）
+export function drawNature(layers, nature, look, rough = false) {
   const { under, evergreen, snow, canopy, blossom, frost } = layers;
   for (const g of Object.values(layers)) g.clear();
   const trees = nature.trees.filter((tree) => tree.cleared > look);
   for (const tree of trees) {
     const s = REGION.unit * tree.size;
-    under
-      .ellipse(tree.x + s * 0.16, tree.y - s * 0.02, s * 0.4, s * 0.14)
-      .fill({ color: 0x000000, alpha: 0.22 });
+    const [sx, sy, rx, ry] = [
+      tree.x + s * 0.16,
+      tree.y - s * 0.02,
+      s * 0.4,
+      s * 0.14,
+    ];
+    if (rough) under.poly(ringPoints(sx, sy, rx, ry, 8));
+    else under.ellipse(sx, sy, rx, ry);
+    under.fill({ color: 0x000000, alpha: 0.22 });
     under
       .rect(tree.x - s * 0.05, tree.y - s * 0.42, s * 0.1, s * 0.42)
       .fill(WORLD.trunk);
@@ -226,7 +259,7 @@ export function drawNature(layers, nature, look) {
     else drawConifer(evergreen, snow, item.tree);
   }
   for (const tree of trees) {
-    if (!tree.conifer) drawBroadleaf(canopy, blossom, frost, tree);
+    if (!tree.conifer) drawBroadleaf(canopy, blossom, frost, tree, rough);
   }
 }
 
@@ -292,9 +325,10 @@ function drawRoad({ g, view, look, era }, road, from, to) {
   ]).fill(roadColor(look, era));
 }
 
-// 畑と道をすべて描き直す。town は都市ごとの建物の区画と畑（map.js の townAt）、
-// wet は畑を潤している雨、rich は畑の実りを増やしている洪水（interventions.js の actsWithin）
-export function drawFarmsAndRoads(g, view, look, era, town, wet, rich) {
+// 畑と道をすべて描き直す。town は都市ごとの建物の区画と畑（map.js の townsAt）、
+// wet は畑を潤している雨、rich は畑の実りを増やしている洪水（interventions.js の actsWithin）、
+// roads は今ある道（map.js の roadsAt）
+export function drawFarmsAndRoads(g, view, look, era, town, wet, rich, roads) {
   const scene = { g, view, look, era, wet, rich };
   g.clear();
   if (era >= FARMING) {
@@ -304,35 +338,46 @@ export function drawFarmsAndRoads(g, view, look, era, town, wet, rich) {
   }
   if (era >= CITY) {
     // 川の上は道を描かず、橋を架ける（橋は world.js が置く）
-    for (const road of ROADS) {
-      if (!road.bridge) {
-        drawRoad(scene, road, 0, 1);
-        continue;
+    for (const road of roads) {
+      let from = 0;
+      for (const bridge of road.bridges) {
+        drawRoad(scene, road, from, bridge.from);
+        from = bridge.to;
       }
-      drawRoad(scene, road, 0, road.bridge.from);
-      drawRoad(scene, road, road.bridge.to, 1);
+      drawRoad(scene, road, from, 1);
     }
   }
 }
 
 // 川のきらめき（毎フレーム描き直す）: 光の筋が川下（下）へゆっくり流れていく。
-// 位置は現実の時刻 nowMs から計算する。凍った川は光らない
-export function drawShimmer(g, view, look, nowMs) {
+// 位置は現実の時刻 nowMs から計算する。凍った川は光らない。
+// rect（世界の座標）の外の筋は描かない
+export function drawShimmer(g, view, look, nowMs, rect) {
   g.clear();
   const strength = 1 - look.snow;
   if (strength < 0.05) return;
-  const [top, bottom] = REGION.extent.v;
-  const count = 40;
   const length = view.unit * 0.5;
-  for (let k = 0; k < count; k++) {
-    const t = (k / count + nowMs / 150000) % 1;
-    const v = top + (bottom - top) * t;
-    const river = riverAt(v);
-    const side = 0.5 * Math.sin(k * 2.3);
-    const { x, y } = view.toWorld(river.u + river.half * side, v);
-    const alpha = 0.4 * Math.sin(Math.PI * t) * strength;
-    g.moveTo(x - length / 2, y)
-      .lineTo(x + length / 2, y)
-      .stroke({ width: 1.5, color: 0xffffff, alpha });
+  const outside = (x, y) =>
+    x < rect.x ||
+    x > rect.x + rect.width ||
+    y < rect.y ||
+    y > rect.y + rect.height;
+  for (const river of RIVERS) {
+    const [top, bottom] = riverSpan(river);
+    // 筋の数と流れる速さは、川の長さによらず同じ密度・同じ速さにする
+    const count = Math.round(22 * (bottom - top));
+    const periodMs = (150000 * (bottom - top)) / 1.8;
+    for (let k = 0; k < count; k++) {
+      const t = (k / count + nowMs / periodMs) % 1;
+      const v = top + (bottom - top) * t;
+      const at = riverAt(v, river);
+      const side = 0.5 * Math.sin(k * 2.3);
+      const { x, y } = view.toWorld(at.u + at.half * side, v);
+      if (outside(x, y)) continue;
+      const alpha = 0.4 * Math.sin(Math.PI * t) * strength;
+      g.moveTo(x - length / 2, y)
+        .lineTo(x + length / 2, y)
+        .stroke({ width: 1.5, color: 0xffffff, alpha });
+    }
   }
 }

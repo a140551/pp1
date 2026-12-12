@@ -2,7 +2,9 @@
 // ホイールか2本の指で拡大・縮小し、ドラッグで動かす。右端の「＋」「−」「全体」のボタンでも操作できる。
 // 押してすぐ離したのか、ドラッグしたのかを見分ける（ドラッグしたときは介入を起こさない）。
 // 縮小できるのは、世界が見せる範囲（world.bounds の fit）が収まるところまでで、描く範囲（extent）の
-// 外は見せない。ボタンで動かすときのなめらかさは、前のフレームからの現実の時間（Date）で決める
+// 外は見せない。ボタンで動かすときのなめらかさは、前のフレームからの現実の時間（Date）で決める。
+// 時代が進んで見せる広さ（world.bounds の stage）が変わったら、全体を見せていれば、
+// 新しい全体へゆっくり引いていく
 import { CONFIG } from "./config.js";
 import { createButton } from "./draw.js";
 
@@ -14,7 +16,8 @@ function clampTo(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
 }
 
-// カメラを作り、ボタンを舞台に置く。world は { scene, bounds() } を持つ（world.js）。
+// カメラを作り、ボタンを舞台に置く。world は { scene, bounds() } を持つ（world.js。
+// bounds() は { stage, fit, extent }）。
 // 戻り値は { layout(area), update(nowMs), dragged(), dragging() }。
 // area は世界がよく見える画面の上下の範囲 { top, bottom }（上の表示と下の枠のあいだ）
 export function createCamera(app, world) {
@@ -28,6 +31,8 @@ export function createCamera(app, world) {
   let pinch = null; // 2本の指 { distance, from, x, y（2本のまんなかに来ていた世界の位置） }
   let moved = false; // 今の押し方で、ドラッグしたか（押してすぐ離したのではないか）
   let whole = true; // 全体を見せているか（動かしていなければ、並べ直しても全体を見せる）
+  let stage = null; // 見せる広さの番号（前のフレームの）
+  let easeMs = CAMERA.easeMs; // 向かう先へ近づくなめらかさ（見せる広さが変わったときは、ゆっくり）
 
   // 右端のボタン（上から ＋・−・全体）
   const buttons = new PIXI.Container();
@@ -82,6 +87,7 @@ export function createCamera(app, world) {
   function showAll() {
     goal = wholeView();
     whole = true;
+    easeMs = CAMERA.easeMs;
   }
 
   // 画面の点 point の下にある世界の位置を動かさずに、factor 倍に拡大する。
@@ -100,6 +106,7 @@ export function createCamera(app, world) {
     });
     if (!smooth) shown = goal;
     whole = false;
+    easeMs = CAMERA.easeMs;
   }
 
   // ----- ドラッグと2本の指 -----
@@ -116,6 +123,7 @@ export function createCamera(app, world) {
 
   // 今押している指から、ドラッグか2本の指の操作を始め直す
   function restart() {
+    easeMs = CAMERA.easeMs;
     const from = goal ?? wholeView();
     grab = null;
     pinch = null;
@@ -220,6 +228,7 @@ export function createCamera(app, world) {
       );
       y += button.height + gap;
     }
+    stage = world.bounds().stage;
     if (!goal || whole) {
       goal = wholeView();
       shown = goal;
@@ -233,9 +242,21 @@ export function createCamera(app, world) {
   // 近づく割合は、前のフレームからの現実の時間（nowMs は Date から取った時刻）で決める
   function update(nowMs) {
     if (!goal) layout(area);
+    // 見せる広さが変わったら、全体を見せていれば新しい全体へゆっくり引き、
+    // そうでなければ新しい範囲に収める
+    const now = world.bounds().stage;
+    if (now !== stage) {
+      stage = now;
+      if (whole) {
+        goal = wholeView();
+        easeMs = CAMERA.stageMs;
+      } else {
+        goal = clamp(goal);
+      }
+    }
     const dt = lastMs === null ? 0 : Math.min(200, Math.max(0, nowMs - lastMs));
     lastMs = nowMs;
-    const k = 1 - Math.exp(-dt / CAMERA.easeMs);
+    const k = 1 - Math.exp(-dt / easeMs);
     const ratio = goal.scale / shown.scale;
     shown = {
       x: shown.x + (goal.x - shown.x) * k,

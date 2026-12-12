@@ -25,6 +25,8 @@ import { faithAt } from "./faith.js";
 import { powerAt } from "./power.js";
 import { awayAt, historyAt } from "./history.js";
 import { seedTechs, techBook } from "./tech.js";
+import { makeTerrain } from "./planet.js";
+import { seedMap } from "./map.js";
 import { createMood } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createCamera } from "./camera.js";
@@ -38,6 +40,9 @@ async function main() {
   const records = openRecords(getNow().getTime());
   // この世界の乱数の種で、技術の必要な発展度と、研究する順を決める
   seedTechs(records.seed);
+  // この世界の乱数の種で、地形（陸と海・山・森）と、大陸の川・都市・道を決める
+  const terrain = makeTerrain(records.seed);
+  seedMap(terrain);
   // 前に見ていた現実の時刻（はじめて開いたときは、ない）。「留守の間に起きたこと」に使う
   const lastSeen = records.lastSeen;
   let awayChecked = false;
@@ -54,7 +59,7 @@ async function main() {
 
   // 舞台に置く順（あとに置いたものが手前に見える）。
   // 世界（地形はこの世界の乱数の種で決まる）・評判の光・上の表示・カメラのボタン・下の枠・年表
-  const world = createWorld(app, records.seed);
+  const world = createWorld(app, terrain);
   const mood = createMood(app);
   const hud = createHud(app, records);
   // カメラ: 世界を拡大・縮小して動かす（ドラッグしたときは介入を起こさない）

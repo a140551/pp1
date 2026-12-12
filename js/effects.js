@@ -177,9 +177,8 @@ function drawFlood(g, { view, place, s, lost }, { alpha, age, nowMs }) {
   for (let i = 0; i < 28; i++) {
     const t = ((nowMs / 2400 + hash(i, 9)) % 1) * 2 - 1;
     const v = place.v + t * place.ry;
-    const [top, bottom] = CONFIG.world.region.extent.v;
-    if (v < top || v > bottom) continue;
-    const river = riverAt(v);
+    if (v < place.river.source || v > place.river.mouth) continue;
+    const river = riverAt(v, place.river);
     const reach = river.half + place.rx * grow * Math.sqrt(1 - t * t);
     const across = (hash(i, 10) * 2 - 1) * reach * 0.8;
     const { x, y } = view.toWorld(river.u + across, v);
