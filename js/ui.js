@@ -9,6 +9,16 @@ const TYPES = CONFIG.interventions.types;
 const UI = CONFIG.ui;
 const PADDING = 8; // ボタンの並びの枠の内側の余白
 
+// 炎の形（先が上を向いたしずく形）。大きさを k 倍にして、下へ dy ずらす
+function flame(g, s, k, dy) {
+  const p = (x, y) => [x * s * k, y * s * k + dy];
+  return g
+    .moveTo(...p(0, -0.55))
+    .bezierCurveTo(...p(0.12, -0.3), ...p(0.4, -0.1), ...p(0.32, 0.2))
+    .bezierCurveTo(...p(0.26, 0.46), ...p(-0.26, 0.46), ...p(-0.32, 0.2))
+    .bezierCurveTo(...p(-0.4, -0.06), ...p(-0.05, -0.22), ...p(0, -0.55));
+}
+
 // ボタンの絵（中心が (0, 0)、大きさ s）
 const ICONS = {
   // 雲と雨の筋
@@ -41,6 +51,11 @@ const ICONS = {
       g.moveTo(dx * 0.4, cy + dy * 0.4).lineTo(dx * 0.55, cy + dy * 0.55);
     }
     g.stroke({ width: Math.max(1.5, s * 0.08), color, cap: "round" });
+  },
+  // 炎と、なかの明るい炎
+  fire(g, s, color) {
+    flame(g, s, 1, 0).fill(color);
+    flame(g, s, 0.5, s * 0.16).fill(CONFIG.world.palette.fire[1]);
   },
 };
 

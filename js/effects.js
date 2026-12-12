@@ -3,7 +3,7 @@
 // view は画面の中の大地の位置と大きさ（world.js が作る）
 import { CONFIG } from "./config.js";
 import { fadeInOut } from "./draw.js";
-import { hash } from "./buildings.js";
+import { drawFlames, hash } from "./buildings.js";
 import { placeOf } from "./interventions.js";
 
 const TYPES = CONFIG.interventions.types;
@@ -131,17 +131,57 @@ function drawInspiration(g, { center, rx, ry, s }, { alpha, age, nowMs }) {
   g.fill({ color: look.sparkle, alpha: 0.95 * alpha });
 }
 
-// 介入の種類ごとの演出
-const DRAW = { rain: drawRain, inspiration: drawInspiration };
+// 火事: 焼けた建物（lost）が燃えて、黒い煙が昇る。火は弱まりながら小さくなって消える
+function drawFire(g, { center, rx, ry, lost }, { alpha, nowMs }) {
+  const { look } = TYPES.fire;
+  // 炎に照らされた町
+  g.ellipse(center.x, center.y, rx, ry).fill({
+    color: look.glow,
+    alpha: 0.14 * alpha,
+  });
+  // 黒い煙（2.6秒で昇りながら広がる）
+  for (const b of lost) {
+    for (let i = 0; i < 4; i++) {
+      const k = (nowMs / 2600 + hash(b.seed, i)) % 1;
+      const x = b.x + b.s * (0.6 * k * k + 0.1 * Math.sin(k * 7 + i));
+      const y = b.y - b.s * (0.6 + 2.6 * k);
+      g.circle(x, y, b.s * (0.18 + 0.45 * k)).fill({
+        color: look.smoke,
+        alpha: 0.4 * (1 - k) * alpha,
+      });
+    }
+  }
+  // 炎（建物ごとに揺れ方をずらす）
+  for (const b of lost) {
+    drawFlames(
+      g,
+      { x: b.x, y: b.y, s: b.s * 1.3 * alpha },
+      nowMs + b.seed * 1e4,
+    );
+  }
+}
 
-// 起きてすぐの介入の演出を、すべて描き直す（acts は interventions.js の recentActs）
-export function drawEffects(g, view, acts, nowMs) {
+// 介入の種類ごとの演出
+const DRAW = { rain: drawRain, inspiration: drawInspiration, fire: drawFire };
+
+// 起きてすぐの介入の演出を、すべて描き直す（acts は interventions.js の recentActs）。
+// ruins は焼け跡（interventions.js の ruinsAt）で、その介入で焼けた建物の所に演出を出す
+export function drawEffects(g, view, acts, nowMs, ruins) {
   g.clear();
   for (const act of acts) {
     const draw = DRAW[act.type];
     if (!draw) continue; // 演出のない種類
     const age = nowMs - act.t;
     const alpha = fadeInOut(age, CONFIG.interventions.shownMs);
-    draw(g, screenArea(view, act), { alpha, age, nowMs });
+    // その介入で焼けた建物の、画面の上の位置（奥から順に）
+    const lost = [];
+    for (const [place, cause] of ruins) {
+      if (cause !== act) continue;
+      const { x, y } = view.toScreen(place.u, place.v);
+      const s = view.size(place.v) * CONFIG.world.buildingScale;
+      lost.push({ x, y, s, seed: place.seed });
+    }
+    lost.sort((a, b) => a.y - b.y);
+    draw(g, { ...screenArea(view, act), lost }, { alpha, age, nowMs });
   }
 }

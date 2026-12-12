@@ -87,6 +87,18 @@ export const CONFIG = {
         done: "人々にひらめきが訪れ、次の発明が早まった",
         look: { light: 0xfff1c2, sparkle: 0xfff7dc },
       },
+      // 災い
+      fire: {
+        name: "火事",
+        color: 0xf08377,
+        target: "town",
+        development: -3,
+        score: -2,
+        done: "火事が起き、建物が焼けた",
+        // 町の建物の share の割合（most 棟まで）が焼け、years 年かけて1棟ずつ建て直す
+        burn: { share: 0.35, most: 12, years: 3 },
+        look: { glow: 0xff7a3d, smoke: 0x3d3836 },
+      },
     },
   },
   // 画面の下のボタン
@@ -224,6 +236,8 @@ export const CONFIG = {
       beacon: 0xff4a3d, // ビルの上の赤い灯
       smoke: 0x8e8f94, // 煙
       fire: [0xff8a2a, 0xffd25a], // 炎（外側・内側）
+      ash: 0x3b342e, // 焼け跡の灰
+      charred: 0x1c1714, // 焼け残った柱
       snow: 0xf4f7fb, // 屋根に積もる雪
     },
     // 人: 数 ＝ perLog × ln(人口 ÷ base) を min〜max に収める（人口が多いほど増える）

@@ -6,7 +6,7 @@ import { CONFIG } from "./config.js";
 import { openRecords } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
-import { civEffects, intervene } from "./interventions.js";
+import { civEffects, intervene, ruinsAt } from "./interventions.js";
 import { createSky } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
@@ -58,8 +58,9 @@ async function main() {
     const rate = rateAt(nowMs, records.speeds);
     const acts = records.interventions;
     const civ = civilizationAt(worldYear, civEffects(acts));
-    world.update({ nowMs, worldYear, civ, acts });
-    hud.update({ now, nowMs, worldYear, rate, civ });
+    const ruins = ruinsAt(acts, civ); // 焼けて、まだ建て直されていない建物
+    world.update({ nowMs, worldYear, civ, acts, ruins });
+    hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size });
     ui.update(nowMs, civ);
     // 上の表示が下に伸びたら、並べ直して地平線を下げる
     // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）

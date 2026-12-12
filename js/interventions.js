@@ -3,7 +3,7 @@
 import { CONFIG } from "./config.js";
 import { worldYearAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
-import { SITES, nearestSite, sitesInEra } from "./map.js";
+import { SITES, nearestSite, sitesInEra, townAt } from "./map.js";
 import { addIntervention } from "./store.js";
 
 const TYPES = CONFIG.interventions.types;
@@ -101,6 +101,50 @@ export function recentActs(interventions, nowMs) {
   return interventions.filter(
     (act) => nowMs >= act.t && nowMs - act.t < shownMs,
   );
+}
+
+// 火事 act で焼けた建物の区画と、それぞれが建て直される世界年: [{ place, rebuilt }]。
+// 町の建物は、火事が起きる前の記録から計算した、その時の町のもの。
+// 火元（火事の現実の時刻で決める）に近い順に焼け、外側から1棟ずつ建て直す
+function burnedPlaces(act, interventions) {
+  const { share, most, years } = TYPES[act.type].burn;
+  const before = interventions.filter((other) => other.t < act.t);
+  const civ = civilizationAt(act.year, civEffects(before));
+  const { site } = nearestSite(SITES, act.u, act.v);
+  const town = townAt(civ.current.era, civ.buildings).find(
+    (t) => t.site === site,
+  );
+  if (!town || town.places.length === 0) return [];
+  const { places } = town;
+  const origin = places[act.t % places.length];
+  const gap = (p) => Math.hypot(p.u - origin.u, (p.v - origin.v) * 1.5);
+  const count = Math.round(places.length * share);
+  const lost = Math.min(most, Math.max(1, count));
+  const burned = [...places].sort((a, b) => gap(a) - gap(b)).slice(0, lost);
+  return burned.reverse().map((place, k) => ({
+    place,
+    rebuilt: act.year + (years * (k + 1)) / lost,
+  }));
+}
+
+// 今（civ の世界年）まだ建て直されていない建物の区画（焼け跡）と、その原因の介入の記録:
+// Map（区画 → 記録）。今の町にある区画だけを数える
+export function ruinsAt(interventions, civ) {
+  const ruins = new Map();
+  const y = civ.worldYear;
+  const fires = interventions.filter((act) => {
+    const burn = TYPES[act.type]?.burn;
+    return burn && y >= act.year && y - act.year < burn.years;
+  });
+  if (fires.length === 0) return ruins;
+  const town = townAt(civ.current.era, civ.buildings);
+  const standing = new Set(town.flatMap((t) => t.places));
+  for (const act of fires) {
+    for (const { place, rebuilt } of burnedPlaces(act, interventions)) {
+      if (y < rebuilt && standing.has(place)) ruins.set(place, act);
+    }
+  }
+  return ruins;
 }
 
 // 場所 [u, v] が、介入 act の範囲（楕円）に入っているか

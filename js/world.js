@@ -17,6 +17,7 @@ import {
   drawCampfire,
   drawFlames,
   drawGate,
+  drawRuin,
   drawSmoke,
   drawWall,
 } from "./buildings.js";
@@ -116,6 +117,7 @@ export function createWorld(app) {
   let look = null; // 今の季節の色
   let era = HUNTING; // 今の時代
   let town = []; // 都市ごとの建物の区画と畑
+  let ruins = new Map(); // 焼け跡の区画（→ 焼いた介入の記録）
   let drawnKey = null; // 描いてある「季節の段階・時代・建物の数」
   let crowdKey = null; // 作ってある「時代・人の数」
   let fixtures = []; // 地面の上の動かないもの
@@ -276,6 +278,10 @@ export function createWorld(app) {
         const { x, y } = view.toScreen(place.u, place.v);
         const s = buildingSize(place.v);
         const { seed, r } = place;
+        if (ruins.has(place)) {
+          drawRuin(addFixture(y), { era, x, y, s, seed, snow: look.snow });
+          return;
+        }
         const building = { era, index, x, y, s, seed, r, extra };
         const moving = drawBuilding(addFixture(y), {
           ...building,
@@ -299,7 +305,7 @@ export function createWorld(app) {
   // 動くもの（川のきらめき・炎・煙・赤い灯・人・介入の演出）を、現実の時刻 nowMs に合わせる
   function animate(nowMs, acts) {
     drawShimmer(shimmer, view, look, nowMs);
-    drawEffects(effects, view, recentActs(acts, nowMs), nowMs);
+    drawEffects(effects, view, recentActs(acts, nowMs), nowMs, ruins);
     if (fire) drawFlames(fire.g.clear(), fire, nowMs);
     for (const smoke of smokes) {
       drawSmoke(smoke.g.clear(), smoke, nowMs, smoke.seed);
@@ -310,21 +316,24 @@ export function createWorld(app) {
     movePeople(people, view, nowMs);
   }
 
-  // 毎フレーム: 季節が1段階進んだか、時代か建物の数か、潤っている畑が変わったら描き直し、
-  // 人の数が変わったら人を作り直す。そのあと、動くものを動かす。acts は介入の記録
-  function update({ nowMs, worldYear, civ, acts }) {
+  // 毎フレーム: 季節が1段階進んだか、時代か建物の数か、潤っている畑か焼け跡が変わったら
+  // 描き直し、人の数が変わったら人を作り直す。そのあと、動くものを動かす。
+  // acts は介入の記録、burnt は焼け跡（interventions.js の ruinsAt）
+  function update({ nowMs, worldYear, civ, acts, ruins: burnt }) {
     if (!view) return;
     const step = Math.floor(yearProgress(worldYear) * WORLD.seasonSteps);
     const { years } = CONFIG.interventions.types.rain.boost;
     const wet = actsWithin(acts, "rain", worldYear, years);
     const wetKey = wet.map((act) => act.t).join(",");
-    const key = `${step} ${civ.current.era} ${civ.buildings} ${wetKey}`;
+    const ruinKey = [...burnt.keys()].map((place) => place.seed).join(",");
+    const key = `${step} ${civ.current.era} ${civ.buildings} ${wetKey} ${ruinKey}`;
     if (key !== drawnKey) {
       drawnKey = key;
       // 段階のまんなかの色で描く
       look = seasonLook((step + 0.5) / WORLD.seasonSteps);
       era = civ.current.era;
       town = townAt(era, civ.buildings);
+      ruins = burnt;
       drawLand(land, view, look, era, town, wet);
       buildThings();
     }

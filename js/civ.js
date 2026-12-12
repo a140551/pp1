@@ -187,11 +187,14 @@ export function civilizationAt(y, effects = {}) {
 }
 
 // ----- 文明を文字にする -----
-// 例: 発展度 52.3　人口 1,234人　建物 24棟
-export function formatCivStats(civ) {
+// 例: 発展度 52.3　人口 1,234人　建物 24棟（建て直し中 3）
+// ruined は焼けたり壊れたりして、まだ建て直されていない建物の数（建物の数から引く）
+export function formatCivStats(civ, ruined = 0) {
   const development = civ.development.toFixed(1);
   const population = Math.round(civ.population).toLocaleString("ja-JP");
-  return `発展度 ${development}　人口 ${population}人　建物 ${civ.buildings}棟`;
+  const buildings = `建物 ${civ.buildings - ruined}棟`;
+  const rebuilding = ruined > 0 ? `（建て直し中 ${ruined}）` : "";
+  return `発展度 ${development}　人口 ${population}人　${buildings}${rebuilding}`;
 }
 
 // 例: 次の「都市と文字の時代」まで あと 43.6年（現実の 43時間36分）
