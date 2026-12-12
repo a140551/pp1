@@ -301,6 +301,10 @@ export function createUi(app, { world, act, changeRate }) {
       0.5 + 0.5 * Math.sin((nowMs / CONFIG.power.pulseMs) * Math.PI * 2);
     drawPowerOrbs(orbs, power.amount, glow);
     setText(powerText, formatPower(power, nowMs));
+    // 力が1つもないあいだは、介入のボタンを暗くする（選ぶことはできる。
+    // 大地を押すと、力が足りないことと、次の力までの残り時間を知らせる）
+    const alpha = power.count < 1 ? UI.emptyAlpha : 1;
+    for (const { button } of buttons) button.alpha = alpha;
     if (messageAt === null) messageAt = nowMs;
     message.alpha = fadeInOut(nowMs - messageAt, UI.messageMs);
     message.visible = message.alpha > 0;

@@ -12,6 +12,7 @@ import {
   sitesInEra,
   townAt,
 } from "./map.js";
+import { formatWait, powerAt } from "./power.js";
 import { addIntervention } from "./store.js";
 
 const TYPES = CONFIG.interventions.types;
@@ -168,8 +169,18 @@ export function allActs(interventions) {
 }
 
 // 介入 type を、大地の場所 u・v を選んで起こし、記録する（nowMs は現実の時刻）。
-// 戻り値は { ok, message }（画面に出す知らせ）。起こせない場所なら記録しない
+// 戻り値は { ok, message }（画面に出す知らせ）。
+// 神の力が1つもないときと、起こせない場所のときは、記録しない（力も使わない）。
+// 力は記録から計算するので、記録に足すことが、力を1つ使うことになる（power.js）
 export function intervene(records, type, u, v, nowMs) {
+  const power = powerAt(nowMs, records);
+  if (power.count < 1) {
+    const wait = formatWait(power.nextAt - nowMs);
+    return {
+      ok: false,
+      message: `神の力が足りない（次の力まで あと ${wait}）`,
+    };
+  }
   const year = worldYearAt(nowMs, records.speeds);
   const acts = allActs(records.interventions);
   const civ = civilizationAt(year, civEffects(acts));
