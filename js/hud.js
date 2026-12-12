@@ -377,10 +377,13 @@ export function createHud(app, records) {
       setText(nextText, formatNextEra(civ, rate)),
       setText(reputationText, formatReputation(faith.reputation)),
     ];
-    // 宗教の行（まだ宗教がないときは、うすい色で書く）
-    if (setText(religionText, formatReligion(faith.religion))) {
+    // 宗教の行（まだ宗教がないときは、うすい色で書く。人々が神を恐れているあいだは赤紫）
+    const religionLine = formatReligion(faith.religion, faith.reputation);
+    if (setText(religionText, religionLine)) {
       const { text, subText } = CONFIG.color;
-      religionText.style.fill = faith.religion ? text : subText;
+      let fill = faith.religion ? text : subText;
+      if (moodOf(faith.reputation) === "bad") fill = CONFIG.faith.colors.bad;
+      religionText.style.fill = fill;
       changes.push(true);
     }
     if (setText(ringLabel, season.name)) ringLabel.style.fill = season.color;

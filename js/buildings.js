@@ -572,11 +572,12 @@ export function drawCampfire(g, { x, y, s }) {
     .stroke({ width: Math.max(1.5, s * 0.07), color: P.pole });
 }
 
-// 炎（毎フレーム描き直す）。t は現実の時刻（ミリ秒）。炎の高さはいくつかの波を重ねてゆらす
-export function drawFlames(g, { x, y, s }, t) {
+// 炎（毎フレーム描き直す）。t は現実の時刻（ミリ秒）。炎の高さはいくつかの波を重ねてゆらす。
+// colors は炎の色 [外側, 内側]（なければ焚き火の色）
+export function drawFlames(g, { x, y, s, colors = P.fire }, t) {
   const sec = t / 1000;
   const glow = 0.16 + 0.05 * Math.sin(sec * 7.3) + 0.03 * Math.sin(sec * 13.1);
-  g.ellipse(x, y, s * 0.9, s * 0.3).fill({ color: P.fire[0], alpha: glow });
+  g.ellipse(x, y, s * 0.9, s * 0.3).fill({ color: colors[0], alpha: glow });
   const tongues = [
     { dx: -0.09, w: 0.09, f: 6.1, p: 0 },
     { dx: 0.09, w: 0.09, f: 7.7, p: 1.7 },
@@ -599,8 +600,8 @@ export function drawFlames(g, { x, y, s }, t) {
       cx + s * w * k,
       y,
     ];
-    g.poly(flame(1)).fill(P.fire[0]);
-    g.poly(flame(0.55)).fill(P.fire[1]);
+    g.poly(flame(1)).fill(colors[0]);
+    g.poly(flame(0.55)).fill(colors[1]);
   }
   for (let i = 0; i < 2; i++) {
     const k = (sec / 1.3 + i * 0.5) % 1;
@@ -609,7 +610,7 @@ export function drawFlames(g, { x, y, s }, t) {
       y - s * (0.5 + 0.7 * k),
       Math.max(0.8, s * 0.025),
     ).fill({
-      color: P.fire[1],
+      color: colors[1],
       alpha: 1 - k,
     });
   }

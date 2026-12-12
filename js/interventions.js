@@ -3,7 +3,7 @@
 import { CONFIG } from "./config.js";
 import { worldYearAt } from "./clock.js";
 import { civilizationAt, eraTimeline } from "./civ.js";
-import { templeYears } from "./faith.js";
+import { faithAt, fearSpans, moodOf, templeYears } from "./faith.js";
 import {
   SITES,
   nearestSite,
@@ -198,6 +198,12 @@ export function intervene(records, type, u, v, nowMs) {
     const score = signed(built * CONFIG.faith.temple.score);
     lines.push(`神殿が${count}建った（時代スコア ${score}）`);
   }
+  // この介入で、人々が神を恐れはじめたり、恐れがやわらいだりしたら、知らせる
+  const wasBad = moodOf(faithAt(year, acts).reputation) === "bad";
+  const isBad = moodOf(faithAt(year, after).reputation) === "bad";
+  if (!wasBad && isBad)
+    lines.push("人々が神を恐れはじめた（人口の伸びが鈍る）");
+  if (wasBad && !isBad) lines.push("人々の神への恐れがやわらいだ");
   return { ok: true, message: lines.join("\n") };
 }
 
@@ -205,8 +211,8 @@ export function intervene(records, type, u, v, nowMs) {
 
 // 文明への影響（civ.js の civilizationAt に渡す）。acts は allActs で洪水を足した記録:
 // changes は発展度の増減、scoreEvents は時代スコアの出来事（神殿の建設も含む）、
-// boosts は人口が育ちやすい期間、losses は人口が減った出来事、
-// temples は都市ごとの神殿が建った世界年（faith.js の templeYears）
+// boosts は人口の育ちやすさが変わる期間（人々が神を恐れて、伸びが鈍るあいだも含む）、
+// losses は人口が減った出来事、temples は都市ごとの神殿が建った世界年（faith.js の templeYears）
 export function civEffects(acts) {
   const effects = { changes: [], scoreEvents: [], boosts: [], losses: [] };
   for (const act of acts) {
@@ -238,6 +244,10 @@ export function civEffects(acts) {
       worldYear: year,
       score: CONFIG.faith.temple.score,
     });
+  }
+  // 人々が神を恐れているあいだは、人口の伸びが鈍る
+  for (const span of fearSpans(acts)) {
+    effects.boosts.push({ ...span, factor: CONFIG.faith.fearGrowth });
   }
   return effects;
 }

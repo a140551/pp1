@@ -149,7 +149,13 @@ export const CONFIG = {
       glowMs: 4000,
       glow: 0xffd98a,
       light: 0xfff1c2,
+      abandoned: 0x857d8c, // 人々が神を恐れているあいだ、神殿に掛け合わせて暗くする色
     },
+    // 人々が神を恐れているあいだ（評判が −40 以下）の、人口の伸び（通常を1とする）
+    fearGrowth: 0.5,
+    // 恐れの祭壇を建てる所（町の右手前。都市の中心から、広がりを 1 とした左右 u・奥行き v。
+    // 左手前は、手前の木に隠れる町があるため）
+    altar: { u: 0.75, v: 0.95 },
   },
   // 速さのスライダー。位置 p（0〜1）と倍率は、倍率 ＝ maxRate の p 乗で対応させる
   speed: {
@@ -320,6 +326,8 @@ export const CONFIG = {
       cathedral: 0xd0c8b6, // 大聖堂の石
       slate: 0x4a525e, // 大聖堂の屋根
       spire: 0x5f8c80, // 尖塔（青銅）
+      altar: 0x3a3340, // 恐れの祭壇の黒い石
+      fearFire: [0xd8343c, 0xff7d55], // 恐れの祭壇の炎（外側・内側）
     },
     // 人: 数 ＝ perLog × ln(人口 ÷ base) を min〜max に収める（人口が多いほど増える）
     people: {

@@ -1,4 +1,5 @@
-// 評判と宗教: 介入の記録から、神の評判・宗教の誕生・神殿が建つ時を計算する（描かずに計算だけ）。
+// 評判と宗教: 介入の記録から、神の評判・宗教の誕生・神殿が建つ時・人々が神を恐れているあいだを
+// 計算する（描かずに計算だけ）。
 // 評判 ＝ 各介入の評判の値 × 減り方 の合計（−100〜+100 に収める）。
 // 減り方: 介入から世界年で50年たつと半分になる（人々は少しずつ忘れる）。
 // −100〜+100 には介入のたびに収め、はみ出した分は残さない（端にいても、次の介入で必ず動くように）
@@ -51,6 +52,22 @@ export function faithAt(y, acts) {
     reputation: last ? decay(last.value, y - last.year) : 0,
     religion: born ? { t: born.t, year: born.year } : null,
   };
+}
+
+// 人々が神を恐れているあいだ（評判が −40 以下のあいだ）: [{ start, end }]（世界年）。
+// 介入のあと評判は 0 へ近づくので、−40 より上に戻る世界年は計算で求まる
+// （value × 0.5^(年数 ÷ 50) ＝ −40 を解く）。次の介入が先なら、そこで区切る
+export function fearSpans(acts) {
+  const steps = reputationSteps(acts);
+  const spans = [];
+  steps.forEach((step, i) => {
+    if (step.value > FAITH.fear) return;
+    const years = FAITH.halfLife * Math.log2(step.value / FAITH.fear);
+    const next = steps[i + 1];
+    const end = Math.min(step.year + years, next ? next.year : Infinity);
+    if (end > step.year) spans.push({ start: step.year, end });
+  });
+  return spans;
 }
 
 // 世界年 y の評判（steps は reputationSteps の結果。y ちょうどの介入も数える）
@@ -117,10 +134,14 @@ export function formatReputation(reputation) {
   return `${number}　${MOOD_NAMES[moodOf(reputation)]}`;
 }
 
-// 例: 宗教は 人類誕生から 35年に生まれた ／ 宗教はまだない（評判が +40 に届くと生まれる）
-export function formatReligion(religion) {
+// 例: 宗教は 人類誕生から 35年に生まれた ／ 宗教はまだない（評判が +40 に届くと生まれる）。
+// 人々が神を恐れているあいだ（悪い神）は、恐れていること（宗教があれば、衰えていること）を書く
+export function formatReligion(religion, reputation = 0) {
+  const fear = moodOf(reputation) === "bad";
   if (!religion) {
+    if (fear) return "人々は神を恐れている（人口の伸びが鈍る）";
     return `宗教はまだない（評判が +${FAITH.good} に届くと生まれる）`;
   }
+  if (fear) return "人々は神を恐れ、宗教は衰えている（人口の伸びが鈍る）";
   return `宗教は 人類誕生から ${Math.floor(religion.year)}年に生まれた`;
 }

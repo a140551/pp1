@@ -1,10 +1,11 @@
-// 神殿の形: 時代ごとの神殿（祠・石の神殿・大聖堂）と、善い神のあいだの光を描く。
+// 神殿と祭壇の形: 時代ごとの神殿（祠・石の神殿・大聖堂）と、善い神のあいだの光、
+// 人々が神を恐れているあいだの、使われなくなった神殿の見た目と恐れの祭壇を描く。
 // 位置 (x, y) は足もと（画面の座標）、s は大きさの基準（奥ほど小さい）。
 // 神殿は g に、光は glow（色を足して明るくする Graphics）に描く。
 // 光の明るさは、評判と現実の時刻から毎フレーム決める（templeGlow）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
-import { SIDE_X, SIDE_Y, box, snowOn } from "./buildings.js";
+import { SIDE_X, SIDE_Y, box, hash, snowOn } from "./buildings.js";
 import { moodOf } from "./faith.js";
 
 const P = CONFIG.world.palette;
@@ -17,6 +18,8 @@ const INDUSTRY = 3;
 
 // 戸口や窓からもれる光
 const LIT = { color: TEMPLE.light, alpha: 0.85 };
+// 使われなくなった神殿の、壁のひび
+const CRACK = 0x1d1a20;
 
 const darker = (color, t) => mixColor(color, 0x000000, t);
 const lighter = (color, t) => mixColor(color, 0xffffff, t);
@@ -109,10 +112,11 @@ function shrine(g, glow, { x, y, s, snow }) {
   const h = s * 0.22;
   const roofH = s * 0.2;
   const foot = y - base.h + ((base.d - d) / 2) * SIDE_Y;
-  const { ax } = gable(g, {
+  const w = s * 0.3;
+  const { x0, ax } = gable(g, {
     x,
     y: foot,
-    w: s * 0.3,
+    w,
     d,
     h,
     roofH,
@@ -126,7 +130,12 @@ function shrine(g, glow, { x, y, s, snow }) {
   // 鳥居は社の正面の手前（この絵では、手前は左下）に立てる
   const ahead = s * 0.42;
   torii(g, { x: ax - ahead * SIDE_X, y: foot - ahead * SIDE_Y, s });
-  return { top: foot - h - roofH, width: base.w + base.d * SIDE_X };
+  return {
+    top: foot - h - roofH,
+    width: base.w + base.d * SIDE_X,
+    door,
+    face: [x0, foot - h, w, h],
+  };
 }
 
 // 石の神殿（都市と文字の時代）: 3段に積んだ石の台と、正面の階段と、てっぺんの小さな社。
@@ -226,9 +235,13 @@ function steppedTemple(g, glow, { x, y, s, snow }) {
   const door = [hx + hw / 2 - s * 0.045, hy - hh * 0.75, s * 0.09, hh * 0.75];
   g.rect(...door).fill(P.door);
   glow.rect(...door).fill(LIT);
+  // ひびを入れる所: 下の2段の正面
+  const faceTop = frontY(s * tiers[1][1], th) - th;
   return {
     top: frontY(rd, th * 3 + hh + rh) + rd * SIDE_Y,
     width: w0 + d0 * SIDE_X,
+    door,
+    face: [leftX(w0, d0), faceTop, w0, y - faceTop],
   };
 }
 
@@ -311,7 +324,12 @@ function cathedral(g, glow, { x, y, s, snow }) {
   ];
   g.poly(door).fill(P.door);
   glow.poly(door).fill(LIT);
-  return { top, width: w + s * 0.08 + d * SIDE_X };
+  return {
+    top,
+    width: w + s * 0.08 + d * SIDE_X,
+    door: [ax - dw, y - dh - dw * 1.3, dw * 2, dh + dw * 1.3],
+    face: [x0 + tw - s * 0.04, y - h, w - tw * 2 + s * 0.08, h],
+  };
 }
 
 // まわりの光: 神殿を包む、だ円を重ねたぼんやりした光と、足もとの光だまり
@@ -329,14 +347,114 @@ function halo(glow, { x, y, s }, top, width) {
     .fill({ color: TEMPLE.glow, alpha: 0.12 });
 }
 
-// 時代に合わせて神殿を1つ描く（g に神殿、glow に光）。b は { era, x, y, s, snow }。
-// 狩りと農耕の時代は祠、都市と文字の時代は石の神殿、工業の時代からは大聖堂
+// 使われなくなった神殿（人々が神を恐れているあいだ）: 全体を暗くし（色を掛け合わせる）、
+// 戸口を板でふさぎ、壁にひびを入れ、足もとに崩れた石を転がす。
+// door は戸口、face はひびを入れる壁（どちらも [左, 上, 幅, 高さ]）。seed で神殿ごとに変える
+function abandon(g, { x, y, s, seed }, door, face) {
+  g.tint = TEMPLE.abandoned;
+  const [dx, dy, dw, dh] = door;
+  g.moveTo(dx, dy)
+    .lineTo(dx + dw, dy + dh)
+    .moveTo(dx + dw, dy)
+    .lineTo(dx, dy + dh)
+    .stroke({ width: Math.max(1, s * 0.035), color: P.wood });
+  const [fx, fy, fw, fh] = face;
+  for (let k = 0; k < 2; k++) {
+    let cx = fx + fw * (0.2 + 0.6 * hash(seed, k, 1));
+    let cy = fy + fh * 0.05;
+    g.moveTo(cx, cy);
+    for (let j = 1; j <= 4; j++) {
+      cx += fw * 0.12 * (hash(seed, k, j + 1) - 0.5);
+      cy += fh * 0.16;
+      g.lineTo(cx, cy);
+    }
+  }
+  g.stroke({ width: Math.max(0.8, s * 0.02), color: CRACK });
+  for (let k = 0; k < 3; k++) {
+    const rx = x + s * 0.9 * (hash(seed, k, 9) - 0.5);
+    g.ellipse(rx, y + s * 0.02, s * 0.05, s * 0.028).fill(P.shrineBase);
+  }
+}
+
+// 時代に合わせて神殿を1つ描く（g に神殿、glow に光）。b は { era, x, y, s, seed, snow, abandoned }。
+// 狩りと農耕の時代は祠、都市と文字の時代は石の神殿、工業の時代からは大聖堂。
+// abandoned が true なら、使われなくなった見た目にする
 export function drawTemple(g, glow, b) {
   let shape = shrine;
   if (b.era === CITY) shape = steppedTemple;
   if (b.era >= INDUSTRY) shape = cathedral;
-  const { top, width } = shape(g, glow, b);
+  const { top, width, door, face } = shape(g, glow, b);
   halo(glow, b, top, width);
+  if (b.abandoned) abandon(g, b, door, face);
+}
+
+// 恐れの祭壇: 奥に2本の黒い立石、手前に黒い石の2段の台と、その正面の赤い印。
+// 台の上で赤い炎が燃える（炎は毎フレーム描く）。戻り値は炎の位置と大きさ { x, y, s }
+export function drawAltar(g, { x, y, s, snow }) {
+  const stone = P.altar;
+  const w = s * 0.5;
+  const d = s * 0.36;
+  const bh = s * 0.07;
+  const x0 = x - (w + d * SIDE_X) / 2;
+  // 立石（台の奥の左右）: 正面と、右の細い横の面
+  for (const f of [0.12, 0.88]) {
+    const sx = x0 + w * f + d * SIDE_X * 0.85;
+    const sy = y + d * SIDE_Y * 0.85;
+    const sw = s * 0.08;
+    const sh = s * (0.46 + 0.1 * f);
+    g.poly([
+      sx - sw / 2,
+      sy,
+      sx + sw / 2,
+      sy,
+      sx + sw / 2,
+      sy - sh,
+      sx,
+      sy - sh - sw * 0.7,
+      sx - sw / 2,
+      sy - sh,
+    ]).fill(lighter(stone, 0.06));
+    g.poly([
+      sx + sw / 2,
+      sy,
+      sx + sw * 0.9,
+      sy - sw * 0.22,
+      sx + sw * 0.9,
+      sy - sh - sw * 0.22,
+      sx + sw / 2,
+      sy - sh,
+    ]).fill(darker(stone, 0.35));
+  }
+  box(g, {
+    x0,
+    y,
+    w,
+    d,
+    h: bh,
+    front: lighter(stone, 0.08),
+    side: darker(stone, 0.3),
+    top: lighter(stone, 0.16),
+    snow,
+  });
+  // 上の段: 下の段の上の、奥行きのまんなかに置く
+  const uw = s * 0.32;
+  const ud = s * 0.22;
+  const uh = s * 0.15;
+  const uy = y - bh + ((d - ud) / 2) * SIDE_Y;
+  const ux0 = x - (uw + ud * SIDE_X) / 2;
+  box(g, {
+    x0: ux0,
+    y: uy,
+    w: uw,
+    d: ud,
+    h: uh,
+    front: stone,
+    side: darker(stone, 0.3),
+    top: lighter(stone, 0.12),
+    snow: 0,
+  });
+  g.circle(ux0 + uw / 2, uy - uh * 0.5, s * 0.035).fill(P.fearFire[0]);
+  return { x, y: uy - uh + (ud / 2) * SIDE_Y, s: s * 0.55 };
 }
 
 // 神殿の光の明るさ（0〜1）: 善い神のあいだだけ光り（評判が高いほど明るい）、
