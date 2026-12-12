@@ -50,8 +50,9 @@ function eraIndexOf(development) {
 
 // 世界年 0 から y までの時代の移り変わり: [{ era, start }]
 // 区切りのあいだでは発展度がなめらかに増えるので、境目を越える世界年を計算で求める。
-// 区切りの時点では、介入で発展度が一度に動き、時代が進んだり戻ったりする
-function eraTimeline(y, changes) {
+// 区切りの時点では、介入で発展度が一度に動き、時代が進んだり戻ったりする。
+// y が Infinity なら、これ以上介入がないときの、この先の移り変わりまで求める
+export function eraTimeline(y, changes) {
   const periods = [];
   const enter = (era, start) => {
     let last = periods[periods.length - 1];

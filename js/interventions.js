@@ -2,7 +2,8 @@
 // 影響は、記録と今の世界年から毎回計算し直す（フレーム数やタイマーは数えない）
 import { CONFIG } from "./config.js";
 import { worldYearAt } from "./clock.js";
-import { civilizationAt } from "./civ.js";
+import { civilizationAt, eraTimeline } from "./civ.js";
+import { faithAt, fearSpans, moodOf, templeYears } from "./faith.js";
 import {
   SITES,
   nearestSite,
@@ -177,24 +178,41 @@ export function intervene(records, type, u, v, nowMs) {
   const act = { type, u: place.u, v: place.v, t: nowMs, year };
   addIntervention(records, act);
   // 雨が続いて洪水になったら、洪水の分も合わせて知らせる
-  const flood = allActs(records.interventions).find((a) => a.cause === act);
+  const after = allActs(records.interventions);
+  const flood = after.find((a) => a.cause === act);
   const happened = flood ? [TYPES[type], TYPES.flood] : [TYPES[type]];
   const total = (key) => happened.reduce((sum, t) => sum + (t[key] ?? 0), 0);
   const effects = [
     `発展度 ${signed(total("development"))}`,
     `時代スコア ${signed(total("score"))}`,
+    `評判 ${signed(total("reputation"))}`,
   ];
   const loss = total("loss");
   if (loss > 0) effects.push(`人口 −${Math.round(loss * 100)}%`);
   const done = flood ? TYPES.rain.flood.done : TYPES[type].done;
-  return { ok: true, message: `${done}（${effects.join("・")}）` };
+  const lines = [`${done}（${effects.join("・")}）`];
+  // この介入で評判が上がって神殿が建ったら、2行目に知らせる
+  const built = civEffects(after).temples.filter((y) => y === year).length;
+  if (built > 0) {
+    const count = built > 1 ? `${built}つ` : "";
+    const score = signed(built * CONFIG.faith.temple.score);
+    lines.push(`神殿が${count}建った（時代スコア ${score}）`);
+  }
+  // この介入で、人々が神を恐れはじめたり、恐れがやわらいだりしたら、知らせる
+  const wasBad = moodOf(faithAt(year, acts).reputation) === "bad";
+  const isBad = moodOf(faithAt(year, after).reputation) === "bad";
+  if (!wasBad && isBad)
+    lines.push("人々が神を恐れはじめた（人口の伸びが鈍る）");
+  if (wasBad && !isBad) lines.push("人々の神への恐れがやわらいだ");
+  return { ok: true, message: lines.join("\n") };
 }
 
 // ----- 文明への影響 -----
 
 // 文明への影響（civ.js の civilizationAt に渡す）。acts は allActs で洪水を足した記録:
-// changes は発展度の増減、scoreEvents は時代スコアの出来事、
-// boosts は人口が育ちやすい期間、losses は人口が減った出来事
+// changes は発展度の増減、scoreEvents は時代スコアの出来事（神殿の建設も含む）、
+// boosts は人口の育ちやすさが変わる期間（人々が神を恐れて、伸びが鈍るあいだも含む）、
+// losses は人口が減った出来事、temples は都市ごとの神殿が建った世界年（faith.js の templeYears）
 export function civEffects(acts) {
   const effects = { changes: [], scoreEvents: [], boosts: [], losses: [] };
   for (const act of acts) {
@@ -216,6 +234,20 @@ export function civEffects(acts) {
       const start = year + after;
       effects.changes.push({ start, end: start + years, amount: development });
     }
+  }
+  // 神殿は、建つたびに時代スコアを上げる。神殿が建つかどうかは人が住む都市（時代）で決まり、
+  // 時代の移り変わりは発展度の増減だけで決まるので、時代スコアより先に求められる
+  effects.temples = templeYears(acts, eraTimeline(Infinity, effects.changes));
+  for (const year of effects.temples) {
+    if (year === null) continue;
+    effects.scoreEvents.push({
+      worldYear: year,
+      score: CONFIG.faith.temple.score,
+    });
+  }
+  // 人々が神を恐れているあいだは、人口の伸びが鈍る
+  for (const span of fearSpans(acts)) {
+    effects.boosts.push({ ...span, factor: CONFIG.faith.fearGrowth });
   }
   return effects;
 }

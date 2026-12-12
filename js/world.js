@@ -1,10 +1,11 @@
-// 世界の見た目の組み立て: 地面（land.js）・木・建物（buildings.js）・人（people.js）を
-// 重ねて置く。季節（世界年の小数部分）で色が変わり、時代と建物の数（文明のようす）で町が変わる。
-// 炎・煙・灯・人の歩き・川のきらめきは、現実の時刻から位置を計算する（フレーム数は数えない）
+// 世界の見た目の組み立て: 地面（land.js）・木・建物（buildings.js）・神殿（temples.js）・
+// 人（people.js）を重ねて置く。季節（世界年の小数部分）で色が変わり、時代と建物の数
+// （文明のようす）で町が変わる。炎・煙・灯・神殿の光・人の歩き・川のきらめきは、
+// 現実の時刻から位置や明るさを計算する（フレーム数は数えない）
 import { CONFIG } from "./config.js";
 import { yearProgress } from "./clock.js";
 import { mixColor } from "./draw.js";
-import { roadPoint, townAt, ROADS, TREES } from "./map.js";
+import { roadPoint, sitesInEra, townAt, ROADS, TREES } from "./map.js";
 import { drawLand, drawShimmer, roadColor } from "./land.js";
 import { makePeople, movePeople, peopleCount } from "./people.js";
 import { actsWithin, recentActs } from "./interventions.js";
@@ -21,12 +22,15 @@ import {
   drawSmoke,
   drawWall,
 } from "./buildings.js";
+import { drawAltar, drawTemple, templeGlow } from "./temples.js";
+import { moodOf } from "./faith.js";
 
 const WORLD = CONFIG.world;
 
 // 時代の番号（spec の表の順）
 const HUNTING = 0; // 焚き火と小屋
 const CITY = 2; // 城壁・大きな建物・道
+const INDUSTRY = 3; // 工場（神殿は大聖堂になる）
 
 function mixNumber(a, b, t) {
   return a + (b - a) * t;
@@ -118,12 +122,17 @@ export function createWorld(app) {
   let era = HUNTING; // 今の時代
   let town = []; // 都市ごとの建物の区画と畑
   let ruins = new Map(); // 焼けたり壊れたりした建物の区画（→ その介入の記録）
+  let temples = []; // 神殿の建っている都市の番号（SITES の順）
+  let reputation = 0; // 今の神の評判（神殿の光の明るさに使う）
+  let fear = false; // 人々が神を恐れているか（評判が −40 以下。祭壇と、使われなくなった神殿）
   let drawnKey = null; // 描いてある「季節の段階・時代・建物の数」
   let crowdKey = null; // 作ってある「時代・人の数」
   let fixtures = []; // 地面の上の動かないもの
   let fire = null; // 焚き火の炎
   let smokes = []; // 煙突の煙
   let beacons = []; // ビルの上の赤い灯
+  let glows = []; // 神殿の光
+  let altars = []; // 恐れの祭壇の炎
   let people = []; // 歩く人
 
   // 奥行き v での、建物（城壁・焚き火も）の大きさの基準
@@ -261,20 +270,69 @@ export function createWorld(app) {
     }
   }
 
-  // 木・建物・城壁・橋・焚き火を置き直す
+  // 神殿を建てる所: 野営地では奥のまんなかの小屋の所、村や都市では決まった区画
+  // （config の temple.lot）で、そこに建つはずの小屋や家の代わりに建てる。
+  // 工業の時代からの大聖堂は、高い建物に隠れないよう、町の手前（区画の外）に建てる
+  function templePlace(site) {
+    const { lot, front } = CONFIG.faith.temple;
+    if (era === HUNTING) return site.camp[0];
+    if (era < INDUSTRY) return site.lots[lot];
+    return { u: site.u, v: site.v + front * site.ry };
+  }
+
+  // 神殿と、その手前に重ねる光（色を足して明るくする）を置く。
+  // 人々が神を恐れているあいだは、使われなくなった見た目にする
+  function addTemple(place) {
+    const { x, y } = view.toScreen(place.u, place.v);
+    const s = buildingSize(place.v);
+    const g = addFixture(y);
+    const glow = addFixture(y + 0.02);
+    glow.blendMode = "add";
+    const seed = place.seed ?? 0.5; // 町の手前の大聖堂は区画ではないので、決まった値
+    drawTemple(g, glow, {
+      era,
+      x,
+      y,
+      s,
+      seed,
+      snow: look.snow,
+      abandoned: fear,
+    });
+    glows.push(glow);
+  }
+
+  // 恐れの祭壇（町の右手前）と、その上で燃える赤い炎（毎フレーム描き直す）
+  function addAltar(site) {
+    const { u, v } = CONFIG.faith.altar;
+    const au = site.u + u * site.rx;
+    const av = site.v + v * site.ry;
+    const { x, y } = view.toScreen(au, av);
+    const s = buildingSize(av);
+    const flame = drawAltar(addFixture(y), { x, y, s, snow: look.snow });
+    altars.push({ g: addFixture(y + 0.01), ...flame });
+  }
+
+  // 木・建物・神殿・祭壇・城壁・橋・焚き火を置き直す
   function buildThings() {
     for (const g of fixtures) g.destroy();
     fixtures = [];
     fire = null;
     smokes = [];
     beacons = [];
+    glows = [];
+    altars = [];
     TREES.forEach((tree, index) => {
       drawTree(addFixture(view.toScreen(tree.u, tree.v).y), tree, index);
     });
-    for (const { site, places, extra } of town) {
+    town.forEach(({ site, places, extra }, i) => {
       if (era === HUNTING) addCampfire(site);
       if (era === CITY) addWalls(site);
+      if (fear) addAltar(site);
+      // 神殿が焼けたり壊れたりしているあいだは、ほかの建物と同じ跡を描く
+      const temple = temples.includes(i) ? templePlace(site) : null;
+      if (temple && !ruins.has(temple)) addTemple(temple);
       places.forEach((place, index) => {
+        if (place === temple && !ruins.has(place)) return;
         const { x, y } = view.toScreen(place.u, place.v);
         const s = buildingSize(place.v);
         const { seed, r } = place;
@@ -305,17 +363,27 @@ export function createWorld(app) {
           beacons.push({ g, seed });
         }
       });
-    }
+    });
     if (era >= CITY) addBridges();
   }
 
   // ----- 毎フレーム -----
 
-  // 動くもの（川のきらめき・炎・煙・赤い灯・人・介入の演出）を、現実の時刻 nowMs に合わせる
+  // 動くもの（川のきらめき・炎・煙・赤い灯・神殿の光・祭壇の炎・人・介入の演出）を、
+  // 現実の時刻 nowMs に合わせる
   function animate(nowMs, acts) {
     drawShimmer(shimmer, view, look, nowMs);
     drawEffects(effects, view, recentActs(acts, nowMs), nowMs, ruins);
     if (fire) drawFlames(fire.g.clear(), fire, nowMs);
+    for (const altar of altars) {
+      const colors = WORLD.palette.fearFire;
+      drawFlames(altar.g.clear(), { ...altar, colors }, nowMs);
+    }
+    const glowAlpha = templeGlow(nowMs, reputation);
+    for (const glow of glows) {
+      glow.alpha = glowAlpha;
+      glow.visible = glowAlpha > 0;
+    }
     for (const smoke of smokes) {
       drawSmoke(smoke.g.clear(), smoke, nowMs, smoke.seed);
     }
@@ -326,10 +394,20 @@ export function createWorld(app) {
   }
 
   // 毎フレーム: 季節が1段階進んだか、時代か建物の数か、潤ったり実りが増えたりしている畑か、
-  // 焼けたり壊れたりした建物が変わったら描き直し、人の数が変わったら人を作り直す。
+  // 焼けたり壊れたりした建物か、神殿か、人々が神を恐れているかが変わったら描き直し、
+  // 人の数が変わったら人を作り直す。
   // そのあと、動くものを動かす。acts は介入の記録（interventions.js の allActs）、
-  // lost は焼けたり壊れたりした建物（interventions.js の ruinsAt）
-  function update({ nowMs, worldYear, civ, acts, ruins: lost }) {
+  // lost は焼けたり壊れたりした建物（interventions.js の ruinsAt）、faith は神のようす
+  // （faith.js の faithAt）、templeYears は都市ごとの神殿が建った世界年（faith.js の templeYears）
+  function update({
+    nowMs,
+    worldYear,
+    civ,
+    acts,
+    ruins: lost,
+    faith,
+    templeYears,
+  }) {
     if (!view) return;
     const step = Math.floor(yearProgress(worldYear) * WORLD.seasonSteps);
     const { rain, flood } = CONFIG.interventions.types;
@@ -338,7 +416,12 @@ export function createWorld(app) {
     const rich = actsWithin(acts, "flood", worldYear, years, after);
     const fieldKey = [...wet, ...rich].map((a) => a.type + a.t).join(",");
     const ruinKey = [...lost.keys()].map((place) => place.seed).join(",");
-    const key = `${step} ${civ.current.era} ${civ.buildings} ${fieldKey} ${ruinKey}`;
+    // 神殿が建っている都市: もう建っていて、今も人が住んでいる所
+    const standing = sitesInEra(civ.current.era)
+      .map((site, i) => i)
+      .filter((i) => templeYears[i] !== null && templeYears[i] <= worldYear);
+    const feared = moodOf(faith.reputation) === "bad";
+    const key = `${step} ${civ.current.era} ${civ.buildings} ${fieldKey} ${ruinKey} ${standing} ${feared}`;
     if (key !== drawnKey) {
       drawnKey = key;
       // 段階のまんなかの色で描く
@@ -346,9 +429,12 @@ export function createWorld(app) {
       era = civ.current.era;
       town = townAt(era, civ.buildings);
       ruins = lost;
+      temples = standing;
+      fear = feared;
       drawLand(land, view, look, era, town, wet, rich);
       buildThings();
     }
+    reputation = faith.reputation;
     const crowd = peopleCount(civ.population);
     if (`${era} ${crowd}` !== crowdKey) {
       crowdKey = `${era} ${crowd}`;

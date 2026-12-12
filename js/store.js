@@ -6,6 +6,7 @@ import { DEBUG } from "./debug.js";
 // ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）
 // ・speeds: 「現実の時刻 t から、倍率 rate で進んだ」という記録。時刻の順に並ぶ
 // ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t、その時の世界年 year。起きた順に並ぶ
+// ・religion: 宗教の誕生 { t, year }（生まれた介入の現実の時刻と世界年。生まれるまでは、ない）
 
 // 記録を保存するキー（確認用: 確認モードのときは別のキーにする。release の前に外す）
 const STORAGE_KEY = DEBUG ? `${CONFIG.storageKey}-debug` : CONFIG.storageKey;
@@ -50,6 +51,12 @@ export function openRecords(nowMs) {
 // 速さを1件（「現実の時刻 t から、倍率 rate で進む」）、記録に足して保存する
 export function addSpeed(records, speed) {
   records.speeds.push(speed);
+  saveRecords(records);
+}
+
+// 宗教の誕生（現実の時刻 t と世界年 year）を記録して保存する
+export function setReligion(records, religion) {
+  records.religion = religion;
   saveRecords(records);
 }
 

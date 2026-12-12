@@ -58,7 +58,7 @@ export const CONFIG = {
   eraBannerMs: 6000,
 
   // 神の介入（spec の表）。並べた順にボタンを置く。
-  // development は発展度、score は時代スコアの増減。color はボタンと目印の色
+  // development は発展度、score は時代スコア、reputation は神の評判の増減。color はボタンと目印の色
   // （恵みは青と金、災いは赤）。target は起こせる場所（land: 大地のどこでも、
   // town: 人が住む所。押した所にいちばん近い所で起きる。river: 川の近く）。
   // ruin は建物が焼けたり壊れたりする介入（years 年かけて1棟ずつ建て直す）。look は演出の色
@@ -73,6 +73,7 @@ export const CONFIG = {
         target: "land",
         development: 1,
         score: 1,
+        reputation: 10,
         done: "雨が降り、畑が潤った", // 起こしたときの知らせ
         area: { u: 0.12, v: 0.08 }, // 雨の降る広さ（半径）
         boost: { years: 5, factor: 1.5 }, // 5年間、人口が1.5倍の速さで育つ
@@ -87,6 +88,7 @@ export const CONFIG = {
         target: "town",
         development: 5,
         score: 2,
+        reputation: 10,
         done: "人々にひらめきが訪れ、次の発明が早まった",
         look: { light: 0xfff1c2, sparkle: 0xfff7dc },
       },
@@ -97,6 +99,7 @@ export const CONFIG = {
         target: "town",
         development: -3,
         score: -2,
+        reputation: -15,
         done: "火事が起き、建物が焼けた",
         // 町の建物の share の割合（most 棟まで）が焼け、3年かけて1棟ずつ建て直す
         ruin: { share: 0.35, most: 12, years: 3 },
@@ -109,6 +112,7 @@ export const CONFIG = {
         target: "river",
         development: -5,
         score: -2,
+        reputation: -15,
         done: "川があふれ、川沿いの建物が壊れた",
         // 水があふれる広さ: 川岸から外へ、いちばん広い所の幅（u）と、川に沿った長さの半分（v）。
         // 川岸からこの幅の中を押すと選べる
@@ -120,6 +124,38 @@ export const CONFIG = {
         look: { water: 0x6f9cc8, foam: 0xe4eef7 },
       },
     },
+  },
+  // 神の評判と信仰（spec 5）。評判は −limit〜+limit に収める
+  faith: {
+    halfLife: 50, // 評判が半分になるまでの世界年（人々は少しずつ忘れる）
+    limit: 100,
+    good: 40, // 評判がこの値以上なら善い神
+    fear: -40, // 評判がこの値以下なら悪い神（人々は神を恐れる）
+    // 評判のメーターと文字の色（悪い神・どちらでもない・善い神）
+    colors: { bad: 0xc8649a, calm: 0x8d97ab, good: 0xf2c84b },
+    // 空にのせる色と、評判が ±100 のときの濃さ（評判の大きさに合わせて薄くする）。
+    // 善い神なら地平線から暖かい光、悪い神なら上から暗くする
+    sky: { good: 0xffd98a, goodAlpha: 0.55, bad: 0x16050f, badAlpha: 0.6 },
+    // 神殿（宗教があり、評判が +40 以上のとき、人が住む都市ごとに1つ建つ）。
+    // score は建つたびに上がる時代スコア、lot は村や都市で神殿を建てる区画（中心に近い順の番号。
+    // 4 は中心の左）。工業の時代からの大聖堂は、高い建物に隠れないよう町の手前
+    // （中心から、奥行きの広がりの front 倍だけ手前）に建てる。
+    // glowMs は善い神のあいだの光が1回明滅する長さ（現実のミリ秒）、
+    // glow はまわりの光、light は戸口や窓からもれる光の色
+    temple: {
+      score: 1,
+      lot: 4,
+      front: 1.1,
+      glowMs: 4000,
+      glow: 0xffd98a,
+      light: 0xfff1c2,
+      abandoned: 0x857d8c, // 人々が神を恐れているあいだ、神殿に掛け合わせて暗くする色
+    },
+    // 人々が神を恐れているあいだ（評判が −40 以下）の、人口の伸び（通常を1とする）
+    fearGrowth: 0.5,
+    // 恐れの祭壇を建てる所（町の右手前。都市の中心から、広がりを 1 とした左右 u・奥行き v。
+    // 左手前は、手前の木に隠れる町があるため）
+    altar: { u: 0.75, v: 0.95 },
   },
   // 速さのスライダー。位置 p（0〜1）と倍率は、倍率 ＝ maxRate の p 乗で対応させる
   speed: {
@@ -174,6 +210,7 @@ export const CONFIG = {
     panelAlpha: 0.55, // 枠の濃さ
     ringRadius: 30, // 季節の輪の半径
     civMinWidth: 420, // 文明の枠の中身の最小の幅（文字が変わっても枠が揺れないように）
+    meterWidth: 240, // 神の評判のメーターの最小の幅
   },
 
   // 世界の見た目（地平線から下の大地・丘・川・木と、都市）。
@@ -281,6 +318,16 @@ export const CONFIG = {
       mud: 0x5a4a38, // 水に流された跡の泥
       wreck: 0x7a6650, // 壊れて残った壁や柱
       snow: 0xf4f7fb, // 屋根に積もる雪
+      // 神殿
+      shrine: 0xc4533a, // 祠の壁と鳥居（朱色）
+      shrineRoof: 0x4a3b33, // 祠の屋根
+      shrineBase: 0x9a958b, // 祠の石の台
+      sandstone: 0xd8c49c, // 石の神殿
+      cathedral: 0xd0c8b6, // 大聖堂の石
+      slate: 0x4a525e, // 大聖堂の屋根
+      spire: 0x5f8c80, // 尖塔（青銅）
+      altar: 0x3a3340, // 恐れの祭壇の黒い石
+      fearFire: [0xd8343c, 0xff7d55], // 恐れの祭壇の炎（外側・内側）
     },
     // 人: 数 ＝ perLog × ln(人口 ÷ base) を min〜max に収める（人口が多いほど増える）
     people: {

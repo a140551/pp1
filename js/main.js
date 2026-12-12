@@ -3,10 +3,11 @@
 // ・時刻は毎フレーム Date から取る（フレーム数を足し上げて時間を進めない）
 // ・世界年は「速さの記録」と今の時刻から、文明は世界年と「介入の記録」から、毎フレーム計算し直す
 import { CONFIG } from "./config.js";
-import { addSpeed, openRecords } from "./store.js";
+import { addSpeed, openRecords, setReligion } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
 import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
+import { faithAt } from "./faith.js";
 import { createSky } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
@@ -28,7 +29,7 @@ async function main() {
   document.body.appendChild(app.canvas);
 
   // 舞台に置く順（あとに置いたものが手前に見える）
-  const layoutSky = createSky(app);
+  const sky = createSky(app);
   const world = createWorld(app);
   const hud = createHud(app, records);
   // 下の枠: 選んだ介入を、大地をクリックした場所で、その時の現実の時刻に起こす。
@@ -46,23 +47,38 @@ async function main() {
   function layout() {
     hud.layout();
     hudBottom = hud.bottom();
-    layoutSky(world.layout(hudBottom));
+    sky.layout(world.layout(hudBottom));
     ui.layout();
     layoutDebugBadge(hudBottom);
   }
 
-  // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、
-  // 速さの記録から世界年を、世界年と介入の記録から文明のようすを計算して、表示を更新する
+  // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、速さの記録から世界年を、
+  // 世界年と介入の記録から文明・神の評判・神殿を計算して、表示を更新する
   function update() {
     const now = getNow();
     const nowMs = now.getTime();
     const worldYear = worldYearAt(nowMs, records.speeds);
     const rate = rateAt(nowMs, records.speeds);
     const acts = allActs(records.interventions); // 記録した介入と、雨が続いて起きた洪水
-    const civ = civilizationAt(worldYear, civEffects(acts));
+    const effects = civEffects(acts); // 介入と、それで建った神殿の、文明への影響
+    const civ = civilizationAt(worldYear, effects);
+    const faith = faithAt(worldYear, acts);
+    // 宗教が生まれたら、その時刻と世界年を記録する（年表に出すため）
+    if (faith.religion && !records.religion) {
+      setReligion(records, faith.religion);
+    }
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
-    world.update({ nowMs, worldYear, civ, acts, ruins });
-    hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size });
+    sky.update(faith.reputation);
+    world.update({
+      nowMs,
+      worldYear,
+      civ,
+      acts,
+      ruins,
+      faith,
+      templeYears: effects.temples,
+    });
+    hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size, faith });
     ui.update(nowMs, civ, rate);
     // 上の表示が下に伸びたら、並べ直して地平線を下げる
     // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）

@@ -12,23 +12,65 @@ export function mixColor(a, b, t) {
   return color;
 }
 
-// 空（上から地平線へ、だんだん明るくなる）。
-// 戻り値は、画面の大きさと地平線の高さに合わせて描き直す関数
-export function createSky(app) {
-  const gradient = new PIXI.FillGradient({
+// 上から下へ色が変わるグラデーション（stops は [位置 0〜1, 色, 濃さ]）
+function verticalGradient(stops) {
+  return new PIXI.FillGradient({
     type: "linear",
     start: { x: 0, y: 0 },
     end: { x: 0, y: 1 },
-    colorStops: [
-      { offset: 0, color: CONFIG.color.skyTop },
-      { offset: 1, color: CONFIG.color.skyBottom },
-    ],
+    colorStops: stops.map(([offset, color, alpha = 1]) => ({
+      offset,
+      color: new PIXI.Color(color).setAlpha(alpha),
+    })),
   });
+}
+
+// 空（上から地平線へ、だんだん明るくなる）と、神の評判で空にのせる色。
+// 戻り値は { layout（画面の大きさと地平線の高さに合わせて描き直す）, update（毎フレーム） }
+export function createSky(app) {
+  const { skyTop, skyBottom } = CONFIG.color;
+  const tint = CONFIG.faith.sky;
+  const gradient = verticalGradient([
+    [0, skyTop],
+    [1, skyBottom],
+  ]);
+  // 善い神: 地平線から暖かい光がさす。悪い神: 上から暗くなる
+  const goodLight = verticalGradient([
+    [0, tint.good, 0.15],
+    [1, tint.good, 1],
+  ]);
+  const badDark = verticalGradient([
+    [0, tint.bad, 1],
+    [1, tint.bad, 0.45],
+  ]);
   const sky = new PIXI.Graphics();
-  app.stage.addChild(sky);
-  return function layoutSky(horizon) {
+  const mood = new PIXI.Graphics();
+  app.stage.addChild(sky, mood);
+  let horizon = 0;
+  let drawn = null; // 描いてある「色の濃さ・地平線の高さ」
+
+  function layout(newHorizon) {
+    horizon = newHorizon;
     sky.clear().rect(0, 0, app.screen.width, horizon).fill(gradient);
-  };
+    drawn = null;
+  }
+
+  // 毎フレーム: 評判 reputation（−100〜+100）の大きさに合わせて、空に色をのせる
+  function update(reputation) {
+    const t = reputation / CONFIG.faith.limit;
+    const strength = t >= 0 ? t * tint.goodAlpha : -t * tint.badAlpha;
+    const alpha = Math.round(strength * 200) / 200; // 少し変わっただけでは描き直さない
+    const key = `${Math.sign(t)} ${alpha} ${horizon} ${app.screen.width}`;
+    if (key === drawn) return;
+    drawn = key;
+    mood.clear();
+    if (alpha <= 0) return;
+    mood
+      .rect(0, 0, app.screen.width, horizon)
+      .fill({ fill: t >= 0 ? goodLight : badDark, alpha });
+  }
+
+  return { layout, update };
 }
 
 export function makeText(style) {
@@ -112,6 +154,37 @@ export function drawProgressBar(g, width, fraction, color) {
     const filled = Math.max(height, width * Math.min(1, fraction));
     g.roundRect(0, 0, filled, height, height / 2).fill(color);
   }
+}
+
+// 評判のメーター（左が悪い神、右が善い神。value は −100〜+100）。
+// 善い神と悪い神の境（±40）に印を付け、今の評判の所に白い丸を置く
+let meterGradient = null; // 1回だけ作って使い回す
+export function drawMeter(g, width, value) {
+  const { limit, good, fear, colors } = CONFIG.faith;
+  const height = 8;
+  meterGradient ??= new PIXI.FillGradient({
+    type: "linear",
+    start: { x: 0, y: 0 },
+    end: { x: 1, y: 0 },
+    colorStops: [
+      { offset: 0, color: colors.bad },
+      { offset: 0.5, color: colors.calm },
+      { offset: 1, color: colors.good },
+    ],
+  });
+  const xOf = (v) => ((v + limit) / (2 * limit)) * width;
+  g.clear()
+    .roundRect(0, 0, width, height, height / 2)
+    .fill({ fill: meterGradient, alpha: 0.85 });
+  for (const mark of [fear, good]) {
+    g.rect(xOf(mark) - 1, -3, 2, height + 6).fill({
+      color: 0xffffff,
+      alpha: 0.7,
+    });
+  }
+  g.circle(xOf(value), height / 2, height * 0.85)
+    .fill(0xffffff)
+    .stroke({ width: 2, color: CONFIG.color.panel });
 }
 
 // 現れて、しばらく見えて、消えていく（t は出始めてからのミリ秒）
