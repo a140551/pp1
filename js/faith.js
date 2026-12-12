@@ -1,4 +1,4 @@
-// 評判と宗教: 介入の記録から、神の評判を計算する（描かずに計算だけ）。
+// 評判と宗教: 介入の記録から、神の評判と宗教の誕生を計算する（描かずに計算だけ）。
 // 評判 ＝ 各介入の評判の値 × 減り方 の合計（−100〜+100 に収める）。
 // 減り方: 介入から世界年で50年たつと半分になる（人々は少しずつ忘れる）。
 // −100〜+100 には介入のたびに収め、はみ出した分は残さない（端にいても、次の介入で必ず動くように）
@@ -38,12 +38,18 @@ function reputationSteps(acts) {
   return steps;
 }
 
-// 世界年 y の神のようす: { reputation（評判。−100〜+100） }。
+// 世界年 y の神のようす: { reputation（評判。−100〜+100）, religion（宗教が生まれた介入の
+// 現実の時刻 t と世界年 year。まだなら null） }。
+// 宗教は、ある介入で評判が初めて +40 以上になったときに生まれる。
 // acts は介入の記録（interventions.js の allActs。起きた順）
 export function faithAt(y, acts) {
   const steps = reputationSteps(acts.filter((act) => act.year <= y));
   const last = steps[steps.length - 1];
-  return { reputation: last ? decay(last.value, y - last.year) : 0 };
+  const born = steps.find((step) => step.value >= FAITH.good);
+  return {
+    reputation: last ? decay(last.value, y - last.year) : 0,
+    religion: born ? { t: born.t, year: born.year } : null,
+  };
 }
 
 // 評判の段階: "good"（善い神。+40 以上）・"bad"（悪い神。−40 以下）・"calm"（どちらでもない）
@@ -62,4 +68,12 @@ export function formatReputation(reputation) {
   const n = Math.trunc(reputation);
   const number = n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
   return `${number}　${MOOD_NAMES[moodOf(reputation)]}`;
+}
+
+// 例: 宗教は 人類誕生から 35年に生まれた ／ 宗教はまだない（評判が +40 に届くと生まれる）
+export function formatReligion(religion) {
+  if (!religion) {
+    return `宗教はまだない（評判が +${FAITH.good} に届くと生まれる）`;
+  }
+  return `宗教は 人類誕生から ${Math.floor(religion.year)}年に生まれた`;
 }

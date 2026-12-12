@@ -3,7 +3,7 @@
 // ・時刻は毎フレーム Date から取る（フレーム数を足し上げて時間を進めない）
 // ・世界年は「速さの記録」と今の時刻から、文明は世界年と「介入の記録」から、毎フレーム計算し直す
 import { CONFIG } from "./config.js";
-import { addSpeed, openRecords } from "./store.js";
+import { addSpeed, openRecords, setReligion } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
 import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
@@ -62,6 +62,10 @@ async function main() {
     const acts = allActs(records.interventions); // 記録した介入と、雨が続いて起きた洪水
     const civ = civilizationAt(worldYear, civEffects(acts));
     const faith = faithAt(worldYear, acts);
+    // 宗教が生まれたら、その時刻と世界年を記録する（年表に出すため）
+    if (faith.religion && !records.religion) {
+      setReligion(records, faith.religion);
+    }
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
     sky.update(faith.reputation);
     world.update({ nowMs, worldYear, civ, acts, ruins });

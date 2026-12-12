@@ -1,5 +1,5 @@
 // 上の表示: 左上「この世界の時間」とその下の「神の評判」・真ん中「文明」・右上「現実の時刻」と、
-// 時代が変わったときに画面の真ん中に出す知らせ
+// 時代が変わったときと宗教が生まれたときに、画面の真ん中に出す知らせ
 import { CONFIG } from "./config.js";
 import {
   seasonIndex,
@@ -12,7 +12,7 @@ import {
   formatDayOfYear,
 } from "./clock.js";
 import { formatCivStats, formatNextEra } from "./civ.js";
-import { formatReputation, moodOf } from "./faith.js";
+import { formatReligion, formatReputation, moodOf } from "./faith.js";
 import {
   makeText,
   setText,
@@ -27,7 +27,7 @@ import {
 
 // 上の表示を作って舞台に置く。戻り値は { layout, update, bottom }
 export function createHud(app, records) {
-  let panelsBottom = 0; // 3つの枠のうち、いちばん下の枠の下の端
+  let panelsBottom = 0; // 4つの枠のうち、いちばん下の枠の下の端
   // 左上: この世界の時間（季節の輪・世界年と季節・その年の何日目か）
   const worldPanel = new PIXI.Container();
   const worldBg = new PIXI.Graphics();
@@ -42,7 +42,7 @@ export function createHud(app, records) {
   worldPanel.addChild(worldCaption, yearText, dayText);
   app.stage.addChild(worldPanel);
 
-  // 左上（この世界の時間の下）: 神の評判（評判の値と、悪い神〜善い神のメーター）
+  // 左上（この世界の時間の下）: 神の評判（評判の値・悪い神〜善い神のメーター・宗教）
   const faithPanel = new PIXI.Container();
   const faithBg = new PIXI.Graphics();
   const faithCaption = makeText({ fontSize: 14, fill: CONFIG.color.subText });
@@ -50,12 +50,13 @@ export function createHud(app, records) {
   const meter = new PIXI.Graphics();
   const badLabel = makeText({ fontSize: 11, fill: CONFIG.color.subText });
   const goodLabel = makeText({ fontSize: 11, fill: CONFIG.color.subText });
+  const religionText = makeText({ fontSize: 13 });
   faithCaption.text = "神の評判";
   badLabel.text = "悪い神";
   goodLabel.text = "善い神";
   goodLabel.anchor.set(1, 0);
   faithPanel.addChild(faithBg, faithCaption, reputationText, meter);
-  faithPanel.addChild(badLabel, goodLabel);
+  faithPanel.addChild(badLabel, goodLabel, religionText);
   app.stage.addChild(faithPanel);
   let meterWidth = 0;
   let meterDrawn = null; // 描いてあるメーターの「評判・幅」
@@ -94,16 +95,17 @@ export function createHud(app, records) {
   let qualityColor = null; // 今の時代の質の色
   let eraBarWidth = 0;
 
-  // 画面の真ん中: 時代が変わってから少しのあいだ、知らせを出す
+  // 画面の真ん中: 時代が変わってから・宗教が生まれてから少しのあいだ、知らせを出す
+  // （上から 見出し・大きな名前・ひとこと）
   const banner = new PIXI.Container();
   const bannerBg = new PIXI.Graphics();
   const bannerCaption = makeText({ fontSize: 16, fill: CONFIG.color.subText });
   const bannerTitle = makeText({ fontSize: 40, fontWeight: "bold" });
-  const bannerQuality = makeText({ fontSize: 20, fontWeight: "bold" });
-  for (const text of [bannerCaption, bannerTitle, bannerQuality]) {
+  const bannerNote = makeText({ fontSize: 20, fontWeight: "bold" });
+  for (const text of [bannerCaption, bannerTitle, bannerNote]) {
     text.anchor.set(0.5, 0);
   }
-  banner.addChild(bannerBg, bannerCaption, bannerTitle, bannerQuality);
+  banner.addChild(bannerBg, bannerCaption, bannerTitle, bannerNote);
   banner.visible = false;
   app.stage.addChild(banner);
 
@@ -140,12 +142,14 @@ export function createHud(app, records) {
       minWidth,
       least + padding * 2,
       reputationText.x + reputationText.width + padding,
+      religionText.width + padding * 2,
     );
     meterWidth = width - padding * 2;
     meter.position.set(padding, faithCaption.y + faithCaption.height + 10);
     badLabel.position.set(padding, meter.y + 13);
     goodLabel.position.set(width - padding, meter.y + 13);
-    const height = badLabel.y + badLabel.height + padding * 0.8;
+    religionText.position.set(padding, badLabel.y + badLabel.height + 4);
+    const height = religionText.y + religionText.height + padding * 0.8;
     drawPanelBg(faithBg, width, height);
     meterDrawn = null;
     return { width, height };
@@ -252,17 +256,20 @@ export function createHud(app, records) {
   function layoutBanner() {
     const padding = 28;
     bannerTitle.position.set(0, bannerCaption.height + 4);
-    bannerQuality.position.set(0, bannerTitle.y + bannerTitle.height + 2);
+    bannerNote.position.set(0, bannerTitle.y + bannerTitle.height + 2);
     const width =
-      Math.max(bannerCaption.width, bannerTitle.width, bannerQuality.width) +
+      Math.max(bannerCaption.width, bannerTitle.width, bannerNote.width) +
       padding * 2;
-    const height = bannerQuality.y + bannerQuality.height;
+    const height = bannerNote.y + bannerNote.height;
     bannerBg
       .clear()
       .roundRect(-width / 2, -padding * 0.8, width, height + padding * 1.6, 18)
       .fill({ color: CONFIG.color.panel, alpha: 0.75 });
+    // 狭い画面では、画面の幅に収まるように小さくする
     const screen = app.screen;
-    banner.position.set(screen.width / 2, (screen.height - height) / 2);
+    const scale = Math.min(1, (screen.width - CONFIG.hud.margin * 2) / width);
+    banner.scale.set(scale);
+    banner.position.set(screen.width / 2, (screen.height - height * scale) / 2);
   }
 
   function layout() {
@@ -280,30 +287,56 @@ export function createHud(app, records) {
     drawProgressBar(eraBar, eraBarWidth, fraction, qualityColor);
   }
 
-  // 今の時代に入ってから少しのあいだ（現実の時間で）、真ん中に知らせを出す
-  function updateBanner(civ, nowMs) {
+  // 真ん中の知らせにする出来事: 今の時代に入ったときと、宗教が生まれたとき。
+  // at は出し始める現実の時刻。2つが重なるときは、先の知らせが終わってから、あとの知らせを出す
+  function bannerEvents(civ, faith, nowMs) {
+    const events = [];
     const { periods, current } = civ;
-    const { speeds } = records;
-    const enteredAt = realTimeAtWorldYear(current.start, nowMs, speeds);
-    const shown = nowMs - enteredAt;
-    banner.visible =
-      periods.length > 1 && shown >= 0 && shown < CONFIG.eraBannerMs;
-    if (!banner.visible) return;
-    const previous = periods[periods.length - 2];
-    const quality = CONFIG.qualities[current.quality];
+    if (periods.length > 1) {
+      const previous = periods[periods.length - 2];
+      const quality = CONFIG.qualities[current.quality];
+      events.push({
+        at: realTimeAtWorldYear(current.start, nowMs, records.speeds),
+        caption: previous.era > current.era ? "文明が後退した" : "新しい時代",
+        title: CONFIG.eras[current.era].name,
+        note: quality.name,
+        color: quality.color,
+      });
+    }
+    if (faith.religion) {
+      events.push({
+        at: faith.religion.t,
+        caption: "人々が神を信じはじめた",
+        title: "宗教の誕生",
+        note: "善い神として祈られるようになった",
+        color: CONFIG.faith.colors.good,
+      });
+    }
+    events.sort((a, b) => a.at - b.at);
+    for (let i = 1; i < events.length; i++) {
+      const end = events[i - 1].at + CONFIG.eraBannerMs;
+      events[i].at = Math.max(events[i].at, end);
+    }
+    return events;
+  }
+
+  // 出来事から少しのあいだ（現実の時間で）、真ん中に知らせを出す
+  function updateBanner(civ, faith, nowMs) {
+    const event = bannerEvents(civ, faith, nowMs).find(
+      ({ at }) => nowMs >= at && nowMs - at < CONFIG.eraBannerMs,
+    );
+    banner.visible = Boolean(event);
+    if (!event) return;
     const changes = [
-      setText(
-        bannerCaption,
-        previous.era > current.era ? "文明が後退した" : "新しい時代",
-      ),
-      setText(bannerTitle, CONFIG.eras[current.era].name),
-      setText(bannerQuality, quality.name),
+      setText(bannerCaption, event.caption),
+      setText(bannerTitle, event.title),
+      setText(bannerNote, event.note),
     ];
     if (changes.includes(true)) {
-      bannerQuality.style.fill = quality.color;
+      bannerNote.style.fill = event.color;
       layoutBanner();
     }
-    banner.alpha = fadeInOut(shown, CONFIG.eraBannerMs);
+    banner.alpha = fadeInOut(nowMs - event.at, CONFIG.eraBannerMs);
   }
 
   // 評判の値の色（善い神は金、悪い神は赤紫、どちらでもないときは白）とメーター
@@ -344,12 +377,18 @@ export function createHud(app, records) {
       setText(nextText, formatNextEra(civ, rate)),
       setText(reputationText, formatReputation(faith.reputation)),
     ];
+    // 宗教の行（まだ宗教がないときは、うすい色で書く）
+    if (setText(religionText, formatReligion(faith.religion))) {
+      const { text, subText } = CONFIG.color;
+      religionText.style.fill = faith.religion ? text : subText;
+      changes.push(true);
+    }
     if (setText(ringLabel, season.name)) ringLabel.style.fill = season.color;
     drawSeasonRing(ring, yearProgress(worldYear));
     if (changes.includes(true)) layoutPanels();
     updateReputation(faith.reputation);
     drawEraProgress(civ);
-    updateBanner(civ, nowMs);
+    updateBanner(civ, faith, nowMs);
   }
 
   // 上の表示の下の端（世界の地平線は、ここより下に置く）
