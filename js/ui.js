@@ -114,6 +114,7 @@ export function createUi(app, { world, act, changeRate }) {
   let pointer = null; // 最後のポインターの位置
   let pressedOnBar = false; // 押し始めた所が、下の枠の上だったか
   let messageAt = -Infinity; // 知らせを出した現実の時刻（null なら次のフレームから）
+  let powerFaith = false; // 神の力が、信仰の恵みで速くたまっているか（文字の色を変えたか）
 
   // 速さのスライダー（左端よりさらに左へ動かそうとしたときは、知らせの文を出す）
   const slider = createSlider({ changeRate, warn: (text) => say(text, false) });
@@ -301,6 +302,14 @@ export function createUi(app, { world, act, changeRate }) {
       0.5 + 0.5 * Math.sin((nowMs / CONFIG.power.pulseMs) * Math.PI * 2);
     drawPowerOrbs(orbs, power.amount, glow);
     setText(powerText, formatPower(power, nowMs));
+    // 信仰の恵みで速くたまっているあいだは、善い神の色で出す
+    // （色を変えると文字を描き直すので、変わったときだけ変える）
+    if (power.faith !== powerFaith) {
+      powerFaith = power.faith;
+      powerText.style.fill = powerFaith
+        ? CONFIG.faith.colors.good
+        : CONFIG.color.subText;
+    }
     // 力が1つもないあいだは、介入のボタンを暗くする（選ぶことはできる。
     // 大地を押すと、力が足りないことと、次の力までの残り時間を知らせる）
     const alpha = power.count < 1 ? UI.emptyAlpha : 1;

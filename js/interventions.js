@@ -173,7 +173,8 @@ export function allActs(interventions) {
 // 神の力が1つもないときと、起こせない場所のときは、記録しない（力も使わない）。
 // 力は記録から計算するので、記録に足すことが、力を1つ使うことになる（power.js）
 export function intervene(records, type, u, v, nowMs) {
-  const power = powerAt(nowMs, records);
+  const acts = allActs(records.interventions);
+  const power = powerAt(nowMs, records, acts);
   if (power.count < 1) {
     const wait = formatWait(power.nextAt - nowMs);
     return {
@@ -182,7 +183,6 @@ export function intervene(records, type, u, v, nowMs) {
     };
   }
   const year = worldYearAt(nowMs, records.speeds);
-  const acts = allActs(records.interventions);
   const civ = civilizationAt(year, civEffects(acts));
   const place = placeFor(type, u, v, civ.current.era);
   if (!place) return { ok: false, message: TARGETS[TYPES[type].target].miss };

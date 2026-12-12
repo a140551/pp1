@@ -70,7 +70,7 @@ async function main() {
     if (faith.religion && !records.religion) {
       setReligion(records, faith.religion);
     }
-    const power = powerAt(nowMs, records); // 神の力（現実の時間でたまる）
+    const power = powerAt(nowMs, records, acts); // 神の力（現実の時間でたまる）
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
     sky.update(faith.reputation);
     world.update({
