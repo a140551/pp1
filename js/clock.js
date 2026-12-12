@@ -79,15 +79,27 @@ function formatDate(date) {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日（${w}）`;
 }
 
+// 年表の現実の日時。例: 12月11日（金）9:05
+export function formatDateTime(date) {
+  const w = WEEKDAYS[date.getDay()];
+  const time = `${date.getHours()}:${pad2(date.getMinutes())}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日（${w}）${time}`;
+}
+
 // 右上の枠の見出し。例: 現実の時刻　2026年12月11日（金）
 export function formatClockCaption(date) {
   return `現実の時刻　${formatDate(date)}`;
 }
 
+// 例: 248年・秋
+export function formatYearSeason(worldYear) {
+  const season = CONFIG.seasons[seasonIndex(worldYear)].name;
+  return `${Math.floor(worldYear)}年・${season}`;
+}
+
 // 例: 人類誕生から 248年・秋
 export function formatWorldYear(worldYear) {
-  const season = CONFIG.seasons[seasonIndex(worldYear)].name;
-  return `人類誕生から ${Math.floor(worldYear)}年・${season}`;
+  return `人類誕生から ${formatYearSeason(worldYear)}`;
 }
 
 // 例: この年の 154日目

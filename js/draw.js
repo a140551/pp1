@@ -1,4 +1,4 @@
-// 描画の部品: 空・文字・枠・季節の輪・札・進み具合の棒・評判のメーター・神の力の玉など（PixiJS で描く）
+// 描画の部品: 空・文字・枠・小さいボタン・季節の輪・札・進み具合の棒・評判のメーター・神の力の玉など（PixiJS で描く）
 import { CONFIG } from "./config.js";
 
 // 2つの色を t（0〜1）の割合で混ぜる
@@ -92,6 +92,40 @@ export function drawPanelBg(g, width, height, alpha = CONFIG.hud.panelAlpha) {
   g.clear()
     .roundRect(0, 0, width, height, CONFIG.hud.radius)
     .fill({ color: CONFIG.color.panel, alpha });
+}
+
+// 小さいボタン（「年表」「閉じる」など）。onTap は押したときに呼ぶ関数。
+// 押したことは、うしろ（大地の介入など）へは届けない。戻り値は { view, width, height }
+export function createButton(label, onTap) {
+  const view = new PIXI.Container();
+  const bg = new PIXI.Graphics();
+  const text = makeText({ fontSize: 14, fontWeight: "bold" });
+  text.text = label;
+  const width = text.width + 24;
+  const height = text.height + 10;
+  text.position.set(12, 5);
+  const draw = (over) =>
+    bg
+      .clear()
+      .roundRect(0, 0, width, height, height / 2)
+      .fill({ color: CONFIG.color.panel, alpha: over ? 0.95 : 0.7 })
+      .stroke({
+        width: 1.2,
+        color: CONFIG.color.subText,
+        alpha: over ? 1 : 0.6,
+      });
+  draw(false);
+  view.addChild(bg, text);
+  view.eventMode = "static";
+  view.cursor = "pointer";
+  view.on("pointerover", () => draw(true));
+  view.on("pointerout", () => draw(false));
+  view.on("pointertap", (event) => {
+    event.stopPropagation();
+    draw(false);
+    onTap();
+  });
+  return { view, width, height };
 }
 
 // 円弧を1本描く（中心は (0, 0)）

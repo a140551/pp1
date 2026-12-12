@@ -10,10 +10,12 @@ import { civilizationAt } from "./civ.js";
 import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
 import { faithAt } from "./faith.js";
 import { powerAt } from "./power.js";
+import { historyAt } from "./history.js";
 import { createSky } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
 import { createUi } from "./ui.js";
+import { createTimeline } from "./timeline.js";
 import { createDebugBadge } from "./debug.js"; // 確認用（release の前に外す）
 
 async function main() {
@@ -40,8 +42,11 @@ async function main() {
     world,
     act: (type, u, v) => intervene(records, type, u, v, getNow().getTime()),
     changeRate: (rate, t) => addSpeed(records, { t, rate }),
+    openTimeline: () => timeline.open(),
   });
   const layoutDebugBadge = createDebugBadge(app); // 確認用（release の前に外す）
+  // 年表（いちばん手前。開いているあいだは、ほかを押せない）
+  const timeline = createTimeline(app);
 
   // 画面の大きさが変わったら、並べ直す。
   // 世界の地平線は上の表示の下に置き、空は地平線まで描く
@@ -52,6 +57,7 @@ async function main() {
     sky.layout(world.layout(hudBottom));
     ui.layout();
     layoutDebugBadge(hudBottom);
+    timeline.layout();
   }
 
   // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、速さの記録から世界年を、
@@ -84,6 +90,17 @@ async function main() {
     });
     hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size, faith });
     ui.update(nowMs, civ, rate, power);
+    // 年表は、開いているときだけ出来事を集める
+    timeline.update(() =>
+      historyAt({
+        nowMs,
+        worldYear,
+        speeds: records.speeds,
+        acts,
+        periods: civ.periods,
+        religion: faith.religion,
+      }),
+    );
     // 上の表示が下に伸びたら、並べ直して地平線を下げる
     // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）
     if (hud.bottom() > hudBottom) layout();
