@@ -1,4 +1,4 @@
-// 描画の部品: 空・文字・枠・季節の輪・札・進み具合の棒など（PixiJS で描く）
+// 描画の部品: 空・文字・枠・季節の輪・札・進み具合の棒・評判のメーター・神の力の玉など（PixiJS で描く）
 import { CONFIG } from "./config.js";
 
 // 2つの色を t（0〜1）の割合で混ぜる
@@ -185,6 +185,38 @@ export function drawMeter(g, width, value) {
   g.circle(xOf(value), height / 2, height * 0.85)
     .fill(0xffffff)
     .stroke({ width: 2, color: CONFIG.color.panel });
+}
+
+// 神の力の玉を横に並べる（左端の玉の中心が (半径, 0)。戻り値は並べた幅）。
+// amount はたまっている量。たまった玉は塗って光らせ（glow は光の強さ 0〜1）、
+// たまりかけの玉は、たまった割合だけ縁を上から時計回りに満たす
+export function drawPowerOrbs(g, amount, glow) {
+  const { max, color, orb } = CONFIG.power;
+  const r = orb.radius;
+  const top = -Math.PI / 2;
+  g.clear();
+  for (let i = 0; i < max; i++) {
+    const x = r + i * (r * 2 + orb.gap);
+    const filled = Math.min(1, Math.max(0, amount - i));
+    if (filled >= 1 - 1e-9) {
+      g.circle(x, 0, r * 1.5).fill({ color, alpha: 0.12 + 0.14 * glow });
+      g.circle(x, 0, r).fill(color);
+      g.circle(x - r * 0.3, -r * 0.3, r * 0.32).fill({
+        color: 0xffffff,
+        alpha: 0.65,
+      });
+      continue;
+    }
+    g.circle(x, 0, r)
+      .fill({ color, alpha: 0.08 })
+      .stroke({ width: 1.5, color, alpha: 0.35 });
+    if (filled > 0) {
+      g.moveTo(x, -r)
+        .arc(x, 0, r, top, top + filled * Math.PI * 2)
+        .stroke({ width: 2.5, color, cap: "round" });
+    }
+  }
+  return max * r * 2 + (max - 1) * orb.gap;
 }
 
 // 現れて、しばらく見えて、消えていく（t は出始めてからのミリ秒）

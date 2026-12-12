@@ -1,13 +1,15 @@
 // 神の視点で見守る人類史（入口: 全体を組み立てるだけ。細かい処理はほかのファイル）
 // ・画面に見せるものは、文字も含めてすべて PixiJS の部品で作り、舞台（stage）に置く
 // ・時刻は毎フレーム Date から取る（フレーム数を足し上げて時間を進めない）
-// ・世界年は「速さの記録」と今の時刻から、文明は世界年と「介入の記録」から、毎フレーム計算し直す
+// ・世界年は「速さの記録」と今の時刻から、文明は世界年と「介入の記録」から、
+//   神の力は「最初に開いた時刻と介入の記録」と今の時刻から、毎フレーム計算し直す
 import { CONFIG } from "./config.js";
 import { addSpeed, openRecords, setReligion } from "./store.js";
 import { getNow, worldYearAt, rateAt } from "./clock.js";
 import { civilizationAt } from "./civ.js";
 import { allActs, civEffects, intervene, ruinsAt } from "./interventions.js";
 import { faithAt } from "./faith.js";
+import { powerAt } from "./power.js";
 import { createSky } from "./draw.js";
 import { createWorld } from "./world.js";
 import { createHud } from "./hud.js";
@@ -53,7 +55,8 @@ async function main() {
   }
 
   // 毎フレーム（1秒に約60回）: Date から今の時刻を取り、速さの記録から世界年を、
-  // 世界年と介入の記録から文明・神の評判・神殿を計算して、表示を更新する
+  // 世界年と介入の記録から文明・神の評判・神殿を、今の時刻と記録から神の力を計算して、
+  // 表示を更新する
   function update() {
     const now = getNow();
     const nowMs = now.getTime();
@@ -67,6 +70,7 @@ async function main() {
     if (faith.religion && !records.religion) {
       setReligion(records, faith.religion);
     }
+    const power = powerAt(nowMs, records); // 神の力（現実の時間でたまる）
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
     sky.update(faith.reputation);
     world.update({
@@ -79,7 +83,7 @@ async function main() {
       templeYears: effects.temples,
     });
     hud.update({ now, nowMs, worldYear, rate, civ, ruined: ruins.size, faith });
-    ui.update(nowMs, civ, rate);
+    ui.update(nowMs, civ, rate, power);
     // 上の表示が下に伸びたら、並べ直して地平線を下げる
     // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）
     if (hud.bottom() > hudBottom) layout();
