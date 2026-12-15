@@ -5,13 +5,17 @@
 // 地形は乱数の種から作る（planet.js）。炎・煙・灯・神殿の光・人の歩き・川のきらめきは、
 // 現実の時刻から位置や明るさを計算する（フレーム数は数えない）。
 // 町は都市ごとに作り、変わった都市だけを作り直す。画面に見えていない都市は隠し、
-// 遠くから見るときは、人と煙を出さない
+// 遠くから見るときは、人と煙を出さない。
+// 近代からは地球全体を見せる: ほかの大陸・氷・昼と夜・航路（earth.js）を世界に足し、
+// 遠くから見るときは、丸い地球（globe.js）に代える（近づくと、平らな世界地図に戻る）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
 import {
   cityCount,
+  overseasCount,
   roadPoint,
   roadsAt,
+  routesAt,
   shareAmong,
   sitesInLook,
   townsAt,
@@ -26,6 +30,8 @@ import {
   roadColor,
 } from "./land.js";
 import { areaRect, createContinent } from "./continent.js";
+import { createEarth } from "./earth.js";
+import { createGlobe } from "./globe.js";
 import { makePeople, movePeople, peopleCount } from "./people.js";
 import { actsWithin, recentActs } from "./interventions.js";
 import { drawEffects } from "./effects.js";
@@ -47,6 +53,7 @@ import { moodOf } from "./faith.js";
 const WORLD = CONFIG.world;
 const REGION = WORLD.region;
 const STAGES = WORLD.stages;
+const EARTH = WORLD.earth;
 
 // 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const HUNTING = 0; // 焚き火と小屋
@@ -102,6 +109,35 @@ function stageOf(era) {
 }
 
 // 2つの長方形が重なるか
+// 0〜1 をなめらかにつなぐ（範囲の外は 0 か 1）
+function smooth(t) {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * (3 - 2 * x);
+}
+
+// 世界の部品 obj の写し（Graphics は描いた形を、Sprite は絵を分け合う。見た目の色・濃さ・位置・
+// 型抜きも写す。隠しているものは写さない）。丸い地球の表面の絵を作るのに使う
+function copyOf(obj) {
+  let copy;
+  if (obj instanceof PIXI.Graphics) copy = new PIXI.Graphics(obj.context);
+  else if (obj instanceof PIXI.Sprite) copy = new PIXI.Sprite(obj.texture);
+  else {
+    copy = new PIXI.Container();
+    for (const child of obj.children) {
+      if (!child.visible) continue;
+      const c = copyOf(child);
+      copy.addChild(c);
+      if (obj.mask === child) copy.mask = c;
+    }
+  }
+  copy.position.copyFrom(obj.position);
+  copy.scale.copyFrom(obj.scale);
+  copy.tint = obj.tint;
+  copy.alpha = obj.alpha;
+  copy.blendMode = obj.blendMode;
+  return copy;
+}
+
 function intersects(a, b) {
   return (
     a.x < b.x + b.width &&
@@ -120,7 +156,8 @@ const view = {
 };
 
 // 世界を作って舞台に置く。terrain は地形（planet.js の makeTerrain。大陸の川と都市は
-// map.js の seedMap で足しておく）。戻り値は { scene, bounds, update, toMap, toScreen }
+// map.js の seedMap で足しておく）。戻り値は { scene, bounds, update, toMap, toScreen,
+// globeShare（カメラの倍率で、丸い地球を見せる濃さ） }
 export function createWorld(app, terrain) {
   // 世界: カメラで拡大・縮小して動かす入れ物（中の部品は押せない。押したことは舞台が受け取る）
   const scene = new PIXI.Container({ isRenderGroup: true });
@@ -151,19 +188,33 @@ export function createWorld(app, terrain) {
   }
   // 大陸: 海・砂浜・遠くから見るときの地面と森と山
   const continent = createContinent(app.renderer, terrain, nature);
+  // 同じ種類の部品をまとめる入れ物（季節の色や濃さは入れ物に掛ける。ほかの大陸の部品も、
+  // 近代になったら earth.js がここに足す）
+  const group = (...items) => {
+    const c = new PIXI.Container();
+    c.addChild(...items);
+    return c;
+  };
+  const seaGroup = group(continent.deep, continent.sea); // 海
+  const groundGroup = group(continent.ground, ground); // 地面のまだら（季節の色）
+  const dryGroup = group(continent.dry, dry); // 乾いた草（雪が積もると隠す）
+  const rocksGroup = group(continent.rocks, rocks); // 岩肌
+  const sandGroup = group(continent.sand); // 砂浜
+  const peaksGroup = group(continent.peaks); // 遠くから見るときの山
   // 陸の地面（陸の形で型抜きし、海の上には描かない）
   const soil = new PIXI.Container();
   soil.addChild(
-    continent.ground,
-    ground,
-    continent.dry,
-    dry,
-    continent.rocks,
-    rocks,
+    groundGroup,
+    dryGroup,
+    rocksGroup,
     continent.forests,
     continent.mask,
   );
   soil.mask = continent.mask;
+  // 地球の部品を置く所（近代になったら earth.js の部品を入れる）: 氷・航路と船・夜と明かりと飛行機
+  const iceSlot = new PIXI.Container();
+  const routeSlot = new PIXI.Container();
+  const skySlot = new PIXI.Container();
   // 地面の上に立つもの（建物・城壁・橋・人・炎・煙）。
   // 足もとが手前（画面の下）にあるものほど、あとに描く（zIndex に足もとの高さを入れる）
   const things = new PIXI.Container();
@@ -171,20 +222,30 @@ export function createWorld(app, terrain) {
   // 介入の演出（雨など）: 毎フレーム描き直す
   const effects = new PIXI.Graphics();
   scene.addChild(
-    continent.sea,
+    seaGroup,
     soil,
-    continent.sand,
+    sandGroup,
+    iceSlot,
     bank,
     water,
     land,
     shimmer,
-    continent.peaks,
+    peaksGroup,
     continent.homePeaks,
+    routeSlot,
     natureGroup,
     things,
     effects,
+    skySlot,
   );
   app.stage.addChild(scene);
+  let earth = null; // 地球の世界地図（近代になってから作る）
+  let earthDone = false; // ほかの大陸と氷を作り終えたか
+  let globe = null; // 丸い地球（近代になってから作る）
+  let globeAlpha = 0; // 丸い地球を見せる濃さ（1 なら丸い地球だけ、0 なら平らな地図だけ）
+  let bakeDirty = true; // 丸い地球の表面を描き直すか（季節の色が変わったときなど）
+  let bakedAt = -Infinity; // 丸い地球の表面を描いた現実の時刻
+  let bakedLook = null; // 丸い地球の表面に描いた季節の色（大まかに。細かな違いでは描き直さない）
   // 川を描く（一度だけ）
   drawRiver(bank, water);
 
@@ -215,10 +276,27 @@ export function createWorld(app, terrain) {
   }
 
   // 見せる範囲（fit）と、カメラが見せてよい範囲（extent）。どちらも世界の座標。
-  // stage は今の見せる広さの番号（変わったら、カメラは新しい全体へ引いていく）
+  // stage は今の見せる広さの番号（変わったら、カメラは新しい全体へ引いていく）。
+  // 地球の段階（globe）では、「全体」で丸い地球（直径は画面の短いほうの辺の config の globe.size 倍）
+  // が収まるよう、はじまりの土地を中心にした正方形を fit にする
   function bounds() {
-    const { fit, extent } = STAGES[stage];
-    return { stage, fit: areaRect(fit), extent: areaRect(extent) };
+    const { fit, extent, globe: round } = STAGES[stage];
+    const area = areaRect(extent);
+    if (!round)
+      return { stage, fit: areaRect(fit), extent: area, globe: false };
+    const side = area.width / Math.PI / EARTH.globe.size;
+    const home = view.toWorld(0.5, 0.4);
+    return {
+      stage,
+      fit: {
+        x: home.x - side / 2,
+        y: home.y - side / 2,
+        width: side,
+        height: side,
+      },
+      extent: area,
+      globe: true,
+    };
   }
 
   // 画面に見えている範囲（世界の座標）
@@ -458,6 +536,94 @@ export function createWorld(app, terrain) {
     return true;
   }
 
+  // ----- 地球 -----
+
+  // 地球の世界地図と丸い地球を作る（近代に入ったとき、一度だけ）
+  function startEarth() {
+    earth = createEarth(app.renderer, terrain, {
+      sea: seaGroup,
+      mask: continent.mask,
+      ground: groundGroup,
+      dry: dryGroup,
+      rocks: rocksGroup,
+      broadleaf: continent.broadleaf,
+      conifers: continent.conifers,
+      sand: sandGroup,
+      peaks: peaksGroup,
+    });
+    iceSlot.addChild(earth.ice);
+    routeSlot.addChild(earth.routes, earth.ships);
+    skySlot.addChild(earth.night, earth.lights, earth.planes);
+    globe = createGlobe(app);
+    app.stage.addChildAt(globe.view, app.stage.getChildIndex(scene) + 1);
+  }
+
+  // 丸い地球の表面にする、世界地図の写し（海・陸の地面と森・砂浜・氷・山。遠くから見る姿）
+  function globeSource() {
+    const source = new PIXI.Container();
+    for (const part of [seaGroup, soil, sandGroup, iceSlot, peaksGroup]) {
+      source.addChild(copyOf(part));
+    }
+    source.addChild(copyOf(continent.homePeaks));
+    return source;
+  }
+
+  // 丸い地球を見せる濃さ: 地球の半径が画面の短いほうの辺の config の globe.fade[0] 倍までは
+  // 丸い地球だけ、fade[1] 倍からは平らな地図だけ（そのあいだは重ねて、だんだん入れ替える）
+  function globeShare(scale) {
+    const { u } = EARTH.extent;
+    const radius = (scale * (u[1] - u[0]) * REGION.width) / (2 * Math.PI);
+    const side = Math.min(app.screen.width, app.screen.height);
+    const [from, to] = EARTH.globe.fade;
+    return 1 - smooth((radius / side - from) / (to - from));
+  }
+
+  // 毎フレーム: 地球の世界地図（ほかの大陸と氷を、1フレームに1つずつ作る）と、昼と夜・航路を描き、
+  // 丸い地球を回す。季節の色が変わったら、丸い地球の表面を（間をあけて）描き直す
+  function updateEarth({ nowMs, sun, civ, towns, rect, scale, detail }) {
+    const round = Boolean(STAGES[stage].globe);
+    if (round && !earth) startEarth();
+    if (!earth) return;
+    if (!earthDone) {
+      earthDone = earth.build();
+      bakeDirty = true;
+    }
+    globeAlpha = round ? globeShare(scale) : 0;
+    scene.visible = globeAlpha < 0.999;
+    if (scene.visible) {
+      earth.update({
+        rect,
+        scale,
+        nowMs,
+        sun: round ? sun : null,
+        towns,
+        era: round ? civ.current.era : 0,
+        detail,
+        list: routesAt(civ),
+      });
+    }
+    const middle = scene.toLocal({
+      x: app.screen.width / 2,
+      y: app.screen.height / 2,
+    });
+    globe.update({
+      alpha: globeAlpha,
+      scale,
+      center: { u: middle.x / REGION.width, v: middle.y / REGION.height },
+      sun,
+      shade: sun ? earth.nightOf(sun) : null,
+      towns,
+      nowMs,
+    });
+    const due = nowMs - bakedAt >= EARTH.globe.rebakeMs;
+    // ほかの大陸を作っている途中でも描く（作り終えるまで、間をあけて描き直す）
+    if (globeAlpha > 0.001 && bakeDirty && due) {
+      globe.bake(globeSource());
+      bakeDirty = false;
+      bakedAt = nowMs;
+    }
+  }
+
   // ----- 毎フレーム -----
 
   // 季節の色を、大地・木の葉・川に掛ける（季節のめぐりの進み具合 progress。変わったときだけ）
@@ -466,10 +632,15 @@ export function createWorld(app, terrain) {
     const key = [now.ground, now.foliage, now.water, now.snow, now.blossom];
     if (painted && key.every((value, i) => value === painted[i])) return;
     painted = key;
-    ground.tint = now.ground;
-    continent.ground.tint = now.ground;
-    dry.alpha = 1 - now.snow;
-    continent.dry.alpha = 1 - now.snow;
+    // 丸い地球の表面に写るのは、大地・木の葉・雪。目で見てわかるほど変わったときだけ描き直す
+    const coarse = (color) => color & 0xf8f8f8;
+    const globeLook = `${coarse(now.ground)} ${coarse(now.foliage)} ${Math.round(now.snow * 50)}`;
+    if (globeLook !== bakedLook) {
+      bakedLook = globeLook;
+      bakeDirty = true;
+    }
+    groundGroup.tint = now.ground;
+    dryGroup.alpha = 1 - now.snow;
     water.tint = now.water;
     bank.tint = mixColor(WORLD.bank, now.ground, 0.25 + 0.6 * now.snow);
     nature.canopy.tint = now.foliage;
@@ -520,11 +691,13 @@ export function createWorld(app, terrain) {
   // year は今の世界年、season は季節のめぐりの進み具合（clock.js の seasonPhase。0〜1。
   // 季節が速すぎて見えないときは null）、acts は介入（interventions.js の allActs）、
   // lost は焼けたり壊れたりした建物（interventions.js の ruinsAt）、faith は神のようす
-  // （faith.js の faithAt）、templeTimes は都市ごとの神殿が建った時点（faith.js の templeTimes）
+  // （faith.js の faithAt）、templeTimes は都市ごとの神殿が建った時点（faith.js の templeTimes）、
+  // sun は太陽（clock.js の sunAt。昼と夜が速すぎて見えないときは null）
   function update({
     nowMs,
     year,
     season,
+    sun,
     civ,
     acts,
     ruins: lost,
@@ -557,7 +730,7 @@ export function createWorld(app, terrain) {
     const { after, years } = flood.harvest;
     const rich = actsWithin(acts, "flood", year, years, after);
     const fieldKey = [...wet, ...rich].map((a) => a.type + a.t).join(",");
-    const count = cityCount(civ);
+    const count = `${cityCount(civ)},${overseasCount(civ)}`;
     const key = `${step} ${era} ${civ.buildings} ${count} ${fieldKey}`;
     if (key !== landKey) {
       landKey = key;
@@ -602,11 +775,14 @@ export function createWorld(app, terrain) {
         person.g.visible = live && shown[person.town];
       }
     }
-    animate(nowMs, acts, rect);
+    updateEarth({ nowMs, sun, civ, towns, rect, scale, detail });
+    if (scene.visible) animate(nowMs, acts, rect);
   }
 
-  // 画面の位置 (x, y) を、地図の座標 { u, v } に直す（今見せてよい範囲の外なら null）
+  // 画面の位置 (x, y) を、地図の座標 { u, v } に直す（今見せてよい範囲の外なら null）。
+  // 丸い地球を見せているときは、球の上の位置から求める
   function toMap(x, y) {
+    if (globe && globeAlpha >= 0.5) return globe.toMap(x, y);
     const p = scene.toLocal({ x, y });
     const u = p.x / REGION.width;
     const v = p.y / REGION.height;
@@ -619,10 +795,11 @@ export function createWorld(app, terrain) {
     return inside ? { u, v } : null;
   }
 
-  // 地図の座標 u・v を、画面の位置 { x, y } に直す
+  // 地図の座標 u・v を、画面の位置 { x, y } に直す（丸い地球を見せているときは、球の上の位置）
   function toScreen(u, v) {
+    if (globe && globeAlpha >= 0.5) return globe.toScreen(u, v);
     return scene.toGlobal(view.toWorld(u, v));
   }
 
-  return { scene, bounds, update, toMap, toScreen };
+  return { scene, bounds, update, toMap, toScreen, globeShare };
 }

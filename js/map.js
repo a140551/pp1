@@ -1,13 +1,14 @@
 // 地図: 川の形・都市の区画・畑・道の場所を決める（描かずに、場所だけを計算する）。
 // 場所は、はじまりの土地の地図の座標 u（左右: 左端 0〜右端 1）・v（上下: 上端 0〜下端 1）で表す。
 // はじまりの土地の都市・畑・道は、決まった種の乱数で作るので、開くたびに同じ景色になる。
-// 大陸の川・都市・道・畑は、世界ごとの地形（planet.js）を見て、seedMap で一度だけ足す
-// （木と山は planet.js）
+// 大陸の川・都市・道・畑と、ほかの大陸の都市・道・畑と、大陸のあいだの航路は、
+// 世界ごとの地形（planet.js）を見て、seedMap で一度だけ足す（木と山は planet.js）
 import { CONFIG } from "./config.js";
 
 const WORLD = CONFIG.world;
 const REGION = WORLD.region;
 const CONTINENT = WORLD.continent;
+const EARTH = WORLD.earth;
 // 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const FARMING = 1; // 畑
 const CITY = 2; // 道
@@ -88,6 +89,7 @@ export function nearestRiver(u, v) {
 // ----- 陸 -----
 
 let landAt = null; // 陸の度合い（planet.js の land。seedMap で決まる。決まるまでは、どこも陸）
+let iceAt = () => -Infinity; // 氷の深さ（planet.js の ice。0 より大きい所が氷）
 
 // 場所 [u, v] が陸か（margin だけ海岸から離れているか）
 export function isLand(u, v, margin = 0) {
@@ -160,9 +162,25 @@ export const SITES = WORLD.sites.map((site) => ({
 // 大陸の都市（seedMap で足す。はじまりの土地に近い順）: SITES と同じ形に、番号 index を持つ
 export const CITIES = [];
 
-// はじまりの土地の都市と、大陸の都市のすべて
+// ほかの大陸の都市（seedMap で足す。生まれる順）: CITIES と同じ形に、大陸の番号 continent を持つ
+export const OVERSEAS = [];
+
+// はじまりの土地の都市と、大陸の都市と、ほかの大陸の都市のすべて
 export function allSites() {
-  return [...SITES, ...CITIES];
+  return [...SITES, ...CITIES, ...OVERSEAS];
+}
+
+// 大陸の都市とほかの大陸の都市のうち、点 [u, v] にいちばん近いもの（nearestSite と同じ形。
+// まだなければ null）
+export function nearestCity(u, v) {
+  let nearest = null;
+  for (const list of [CITIES, OVERSEAS]) {
+    for (const site of list) {
+      const distance = siteDistance(site, u, v);
+      if (!nearest || distance < nearest.distance) nearest = { site, distance };
+    }
+  }
+  return nearest;
 }
 
 // ----- 畑 -----
@@ -319,8 +337,12 @@ for (const road of ROADS) {
   }
 }
 
-// 大陸の道（seedMap で足す）: { a, b, bridges, city（この道ができる大陸の都市の番号） }
+// 大陸の道と、ほかの大陸の道（seedMap で足す）: { a, b, bridges, site（この道ができる都市） }
 export const LINKS = [];
+
+// 航路（seedMap で足す）: はじまりの大陸から、ほかの大陸の最初の都市 city への、海の上の道
+// { points（[u, v] の並び）, city, length（世界の座標での長さ） }
+export const ROUTES = [];
 
 // 点 [u, v] が、大陸の道の上か（木を生やさない）
 export function nearLink(u, v) {
@@ -334,11 +356,17 @@ export function nearLink(u, v) {
 export function seedMap(terrain) {
   if (landAt) return;
   landAt = terrain.land;
+  iceAt = terrain.ice;
   const random = makeRandom(terrain.seed ^ 0x9e3779b9);
   seedRivers(terrain, random);
   seedCities(terrain, random);
-  seedLinks();
-  for (const city of CITIES) city.fields = makeCityFields(city);
+  seedOverseas(terrain, random);
+  seedLinks(CITIES);
+  seedLinks(OVERSEAS);
+  for (const city of [...CITIES, ...OVERSEAS]) {
+    city.fields = makeCityFields(city);
+  }
+  seedRoutes();
 }
 
 // 川 river を高さ from から下流へたどり、海に出る高さ（描く範囲の下の端まで）
@@ -428,27 +456,32 @@ function mainland() {
 // 大陸の都市: 最初の3つは、はじまりの土地から出ていく道の先に置く。
 // ほかは、はじまりの土地から陸づたいに行ける、海から離れた低い所（川の近くを好む）に、
 // ほかの都市から間をあけて置き、はじまりの土地に近い順に並べる
+// 都市を1つ作って、並び list の最後に足す（大きさと建物の割合は乱数で決める）
+function addCity(list, u, v, random, extra = {}) {
+  const C = WORLD.cities;
+  const rx = C.size[0] + (C.size[1] - C.size[0]) * random();
+  const city = {
+    u,
+    v,
+    rx,
+    ry: rx * 0.88,
+    lots: C.lots,
+    weight: C.weight[0] + (C.weight[1] - C.weight[0]) * random(),
+    camp: [],
+    fields: [],
+    gates: [],
+    index: list.length,
+    ...extra,
+  };
+  city.lots = makeLots(city, random);
+  list.push(city);
+  return city;
+}
+
 function seedCities({ elevation, levels }, random) {
   const C = WORLD.cities;
   const reachable = mainland();
-  const add = (u, v) => {
-    const rx = C.size[0] + (C.size[1] - C.size[0]) * random();
-    const city = {
-      u,
-      v,
-      rx,
-      ry: rx * 0.88,
-      lots: C.lots,
-      weight: C.weight[0] + (C.weight[1] - C.weight[0]) * random(),
-      camp: [],
-      fields: [],
-      gates: [],
-      index: CITIES.length,
-    };
-    city.lots = makeLots(city, random);
-    CITIES.push(city);
-    return city;
-  };
+  const add = (u, v) => addCity(CITIES, u, v, random);
   // はじまりの土地から出ていく道（外の端が、どの都市からも離れている道）の先
   for (const road of ROADS) {
     const [a, b] = [road.a, road.b];
@@ -497,6 +530,49 @@ function seedCities({ elevation, levels }, random) {
   for (const c of chosen) add(c.u, c.v);
 }
 
+// ほかの大陸の都市: 大陸ごとに、海と氷から離れた低い所に、ほかの都市から間をあけて置く
+// （大陸ごとに、はじまりの土地に近い順）。はじまりの大陸に近い大陸から順に、どの大陸にも
+// まず1つずつ生まれるように、1つ目・2つ目…の順に並べる
+function seedOverseas({ elevation, levels, ice, continents }, random) {
+  const C = WORLD.cities;
+  const { perContinent } = C.overseas;
+  const fromHome = (c) => Math.hypot(c.u - 0.5, c.v - 0.5);
+  const order = continents
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => fromHome(a.c) - fromHome(b.c));
+  const lists = order.map(({ c, i }) => {
+    const candidates = [];
+    const step = 0.5;
+    for (let v = c.box.v[0] + 0.3; v < c.box.v[1] - 0.3; v += step) {
+      for (let u = c.box.u[0] + 0.3; u < c.box.u[1] - 0.3; u += step) {
+        const cu = u + (random() - 0.5) * step * 0.8;
+        const cv = v + (random() - 0.5) * step * 0.8;
+        if (!isLand(cu, cv, 0.15) || ice(cu, cv) > -4) continue;
+        const e = elevation(cu, cv);
+        if (e > levels.highland - 0.02) continue;
+        candidates.push({ u: cu, v: cv, score: -e + 0.04 * random() });
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    const chosen = [];
+    for (const p of candidates) {
+      if (chosen.length >= perContinent) break;
+      const crowded = chosen.some(
+        (q) => Math.hypot(p.u - q.u, p.v - q.v) < C.spacing,
+      );
+      if (!crowded) chosen.push(p);
+    }
+    chosen.sort((a, b) => fromHome(a) - fromHome(b));
+    return chosen.map((p) => ({ ...p, continent: i }));
+  });
+  for (let k = 0; k < perContinent; k++) {
+    for (const list of lists) {
+      const p = list[k];
+      if (p) addCity(OVERSEAS, p.u, p.v, random, { continent: p.continent });
+    }
+  }
+}
+
 // 線分 a–b が、ずっと陸の上か
 function overLand(a, b) {
   for (let k = 0; k <= 24; k++) {
@@ -508,15 +584,16 @@ function overLand(a, b) {
   return true;
 }
 
-// 大陸の道: 道の先の都市は、はじまりの土地の道の外の端から。
-// ほかの都市は、先に生まれた都市のうち、陸の上を通って行けるいちばん近い都市から
-function seedLinks() {
-  for (const city of CITIES) {
+// 都市の並び list（大陸の都市か、ほかの大陸の都市）の道: 道の先の都市は、はじまりの土地の
+// 道の外の端から。ほかの都市は、先に生まれた都市のうち、陸の上を通って行けるいちばん近い都市から
+function seedLinks(list) {
+  for (const city of list) {
     const b = [city.u, city.v];
     let a = city.road?.b ?? null;
     let parent = null;
     if (!a) {
-      const earlier = CITIES.slice(0, city.index)
+      const earlier = list
+        .slice(0, city.index)
         .filter((other) => overLand([other.u, other.v], b))
         .sort(
           (p, q) =>
@@ -527,12 +604,169 @@ function seedLinks() {
       if (parent) a = [parent.u, parent.v];
     }
     if (!a) continue;
-    const link = { a, b, city: city.index };
+    const link = { a, b, site: city };
     link.bridges = findBridges(link);
     LINKS.push(link);
     addGate(city, a);
     if (parent) addGate(parent, b);
   }
+}
+
+// ----- 航路 -----
+
+// 船が通れる海か（陸から離れていて、氷の上ではない）
+function navigable(u, v, sea = EARTH.routes.sea) {
+  return landAt(u, v) < sea && iceAt(u, v) < -1;
+}
+
+// 2点のあいだを、まっすぐ船で行けるか
+function seaLine([au, av], [bu, bv]) {
+  const n = Math.ceil(Math.hypot(bu - au, bv - av) / 0.05);
+  for (let k = 0; k <= n; k++) {
+    const t = k / Math.max(1, n);
+    if (!navigable(au + (bu - au) * t, av + (bv - av) * t, 0)) return false;
+  }
+  return true;
+}
+
+// 都市 a から都市 b への、海の上の道（[u, v] の並び。見つからなければ null）。
+// 地球を config の routes.grid ごとの升に分け、それぞれの都市にいちばん近い海の升のあいだを、
+// 海の升だけを通ってたどり（幅優先の探索）、まっすぐ行ける所はまっすぐにして、角を削る
+function seaPath(a, b) {
+  const step = EARTH.routes.grid;
+  const { extent } = EARTH;
+  const cols = Math.round((extent.u[1] - extent.u[0]) / step);
+  const rows = Math.round((extent.v[1] - extent.v[0]) / step);
+  const centerOf = (id) => [
+    extent.u[0] + ((id % cols) + 0.5) * step,
+    extent.v[0] + (Math.floor(id / cols) + 0.5) * step,
+  ];
+  const open = (i, j) =>
+    i >= 0 &&
+    j >= 0 &&
+    i < cols &&
+    j < rows &&
+    navigable(...centerOf(j * cols + i));
+  // 都市のいちばん近くの海の升
+  const nearestSea = (site) => {
+    const ci = Math.floor((site.u - extent.u[0]) / step);
+    const cj = Math.floor((site.v - extent.v[0]) / step);
+    for (let r = 0; r < 25; r++) {
+      let best = null;
+      for (let j = cj - r; j <= cj + r; j++) {
+        for (let i = ci - r; i <= ci + r; i++) {
+          if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r) continue;
+          if (!open(i, j)) continue;
+          const [u, v] = centerOf(j * cols + i);
+          const d = Math.hypot(u - site.u, v - site.v);
+          if (!best || d < best.d) best = { id: j * cols + i, d };
+        }
+      }
+      if (best) return best.id;
+    }
+    return null;
+  };
+  const start = nearestSea(a);
+  const goal = nearestSea(b);
+  if (start === null || goal === null) return null;
+  const from = new Int32Array(cols * rows).fill(-1);
+  from[start] = start;
+  const queue = [start];
+  for (let q = 0; q < queue.length && from[goal] < 0; q++) {
+    const id = queue[q];
+    const i = id % cols;
+    const j = Math.floor(id / cols);
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let di = -1; di <= 1; di++) {
+        const [ni, nj] = [i + di, j + dj];
+        const next = nj * cols + ni;
+        if ((di || dj) && open(ni, nj) && from[next] < 0) {
+          from[next] = id;
+          queue.push(next);
+        }
+      }
+    }
+  }
+  if (from[goal] < 0) return null;
+  const cells = [];
+  for (let id = goal; id !== start; id = from[id]) cells.push(centerOf(id));
+  cells.push(centerOf(start));
+  cells.reverse();
+  // まっすぐ行ける所は、まっすぐにする
+  const straight = [cells[0]];
+  let k = 0;
+  while (k < cells.length - 1) {
+    let far = k + 1;
+    for (let m = cells.length - 1; m > k + 1; m--) {
+      if (seaLine(cells[k], cells[m])) {
+        far = m;
+        break;
+      }
+    }
+    straight.push(cells[far]);
+    k = far;
+  }
+  // 角を2回削る（チャイキンの方法）
+  let points = straight;
+  for (let pass = 0; pass < 2; pass++) {
+    const next = [points[0]];
+    for (let m = 0; m < points.length - 1; m++) {
+      const [p, q] = [points[m], points[m + 1]];
+      next.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25]);
+      next.push([p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]);
+    }
+    next.push(points[points.length - 1]);
+    points = next;
+  }
+  return points;
+}
+
+// 航路: ほかの大陸ごとに、その大陸の最初の都市と、はじまりの大陸のいちばん近い都市を結ぶ
+// （はじまりの大陸の都市は、はじまりの土地の都市と、中世までに生まれる大陸の都市から選ぶ）
+function seedRoutes() {
+  const ports = [...SITES, ...CITIES.slice(0, WORLD.cities.most[2])];
+  const firsts = OVERSEAS.filter(
+    (city) =>
+      !OVERSEAS.some(
+        (o) => o.continent === city.continent && o.index < city.index,
+      ),
+  );
+  for (const city of firsts) {
+    const port = ports
+      .map((p) => ({ p, d: Math.hypot(p.u - city.u, p.v - city.v) }))
+      .sort((x, y) => x.d - y.d)[0].p;
+    const points = seaPath(port, city);
+    if (!points) continue;
+    let length = 0;
+    for (let m = 1; m < points.length; m++) {
+      const du = (points[m][0] - points[m - 1][0]) * REGION.width;
+      const dv = (points[m][1] - points[m - 1][1]) * REGION.height;
+      length += Math.hypot(du, dv);
+    }
+    ROUTES.push({ points, city, length });
+  }
+}
+
+// 航路 route の上の位置 t（0〜1。長さの割合）の点 [u, v] と、進む向き（ラジアン。世界の座標で）
+export function routePoint(route, t) {
+  const { points } = route;
+  let left = Math.min(1, Math.max(0, t)) * route.length;
+  for (let m = 1; m < points.length; m++) {
+    const du = (points[m][0] - points[m - 1][0]) * REGION.width;
+    const dv = (points[m][1] - points[m - 1][1]) * REGION.height;
+    const d = Math.hypot(du, dv);
+    if (left <= d || m === points.length - 1) {
+      const k = d > 0 ? Math.min(1, left / d) : 0;
+      return {
+        u: points[m - 1][0] + (points[m][0] - points[m - 1][0]) * k,
+        v: points[m - 1][1] + (points[m][1] - points[m - 1][1]) * k,
+        angle: Math.atan2(dv, du),
+      };
+    }
+    left -= d;
+  }
+  const [u, v] = points[points.length - 1];
+  return { u, v, angle: 0 };
 }
 
 // ----- 町 -----
@@ -618,20 +852,42 @@ export function cityCount(civ) {
   return Math.max(0, Math.min(CITIES.length, cap, n));
 }
 
-// 文明 civ のときの町: はじまりの土地の町（townAt）に、大陸の都市の町を続けたもの。
-// 大陸の都市の建物の数は、はじまりの土地の建物の数に、都市ごとの割合を掛けて決める
+// 文明 civ のときの、ほかの大陸の都市の数（近代から。人口が増えると、生まれる順に増える）
+export function overseasCount(civ) {
+  const { base, perLog, most } = WORLD.cities.overseas;
+  const cap = most[Math.min(civ.current.era, most.length - 1)];
+  const n = Math.floor(perLog * Math.log(Math.max(1, civ.population / base)));
+  return Math.max(0, Math.min(OVERSEAS.length, cap, n));
+}
+
+// 文明 civ のときに人が住んでいる、大陸の都市とほかの大陸の都市
+function citiesAt(civ) {
+  return [
+    ...CITIES.slice(0, cityCount(civ)),
+    ...OVERSEAS.slice(0, overseasCount(civ)),
+  ];
+}
+
+// 文明 civ のときの町: はじまりの土地の町（townAt）に、大陸の都市とほかの大陸の都市の町を
+// 続けたもの。それらの建物の数は、はじまりの土地の建物の数に、都市ごとの割合を掛けて決める
 export function townsAt(civ) {
   const home = townAt(civ.look, civ.buildings);
-  const cities = CITIES.slice(0, cityCount(civ)).map((city) => {
+  const cities = citiesAt(civ).map((city) => {
     const count = Math.max(2, Math.round(civ.buildings * city.weight));
     return partOf(city, city.lots, count, civ.look);
   });
   return [...home, ...cities];
 }
 
-// 文明 civ のときの道（都市の見た目から）: はじまりの土地の道と、人が住む大陸の都市への道
+// 文明 civ のときの道（都市の見た目から）: はじまりの土地の道と、人が住む都市への道
 export function roadsAt(civ) {
   if (civ.look < CITY) return [];
-  const count = cityCount(civ);
-  return [...ROADS, ...LINKS.filter((link) => link.city < count)];
+  const living = new Set(citiesAt(civ));
+  return [...ROADS, ...LINKS.filter((link) => living.has(link.site))];
+}
+
+// 文明 civ のときの航路（行き先の都市に人が住んでいるもの）
+export function routesAt(civ) {
+  const count = overseasCount(civ);
+  return ROUTES.filter((route) => route.city.index < count);
 }

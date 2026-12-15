@@ -13,10 +13,12 @@ import {
   setReligion,
 } from "./store.js";
 import {
+  dayShown,
   getNow,
   rateAt,
   seasonPhase,
   seasonShown,
+  sunAt,
   worldYearAt,
 } from "./clock.js";
 import { civilizationAt } from "./civ.js";
@@ -116,10 +118,13 @@ async function main() {
     // 季節: 世界年の暦の月日から決める、季節のめぐりの進み具合
     // （めぐりが速すぎて見えないときは null。夏の色で止める）
     const season = seasonShown(rate) ? seasonPhase(worldYear) : null;
+    // 太陽: 世界年の暦の時刻と日付から決める（1日が速すぎて見えないときは null。夜を描かない）
+    const sun = dayShown(rate) ? sunAt(worldYear, season !== null) : null;
     world.update({
       nowMs,
       year: worldYear,
       season,
+      sun,
       civ,
       acts,
       ruins,

@@ -127,6 +127,25 @@ export function seasonShown(rate) {
   return MS_PER_YEAR / 4 / rate >= CONFIG.seasonMinMs;
 }
 
+// 昼と夜が見えるか: 倍率 rate のとき、世界の1日が現実の dayMinMs より長く続くなら見える
+export function dayShown(rate) {
+  return MS_PER_DAY / rate >= CONFIG.dayMinMs;
+}
+
+// 世界年 worldYear の太陽: { day（1日の進み具合 0〜1。0 が 0:00、0.5 が 12:00。
+// はじまりの土地の時刻）, declination（太陽が真上に来る緯度。ラジアン。北の夏至で +23.4°） }。
+// season が false なら（季節が速すぎて見えないとき）、太陽を春分・秋分の高さにする
+export function sunAt(worldYear, season = true) {
+  const { days } = calendarOf(worldYear);
+  const tilt = (23.44 * Math.PI) / 180;
+  return {
+    day: days - Math.floor(days),
+    declination: season
+      ? -tilt * Math.cos((2 * Math.PI * (days + 10)) / 365)
+      : 0,
+  };
+}
+
 // ----- 時間を文字にする -----
 function pad2(n) {
   return String(n).padStart(2, "0");

@@ -9,6 +9,7 @@ import { CONFIG } from "./config.js";
 import { createButton } from "./draw.js";
 
 const CAMERA = CONFIG.camera;
+const REGION = CONFIG.world.region;
 
 // 範囲 lo〜hi に収める（範囲が逆さまなら、まんなか）
 function clampTo(value, lo, hi) {
@@ -16,8 +17,9 @@ function clampTo(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
 }
 
-// カメラを作り、ボタンを舞台に置く。world は { scene, bounds() } を持つ（world.js。
-// bounds() は { stage, fit, extent }）。
+// カメラを作り、ボタンを舞台に置く。world は { scene, bounds(), toMap(x, y), globeShare(scale) }
+// を持つ（world.js。bounds() は { stage, fit, extent, globe（丸い地球を見せる段階か） }）。
+// 丸い地球を見せる段階では、丸い地球だけのあいだは左右がつながっていて、何周でも回せる。
 // 戻り値は { layout(area), update(nowMs), dragged(), dragging() }。
 // area は世界がよく見える画面の上下の範囲 { top, bottom }（上の表示と下の枠のあいだ）
 export function createCamera(app, world) {
@@ -51,24 +53,46 @@ export function createCamera(app, world) {
 
   // 拡大できる範囲 { min, max } と、見せる範囲 fit・描く範囲 extent（世界の座標）
   function limits() {
-    const { fit, extent } = world.bounds();
     const { width, height } = app.screen;
+    const { fit, extent, globe } = world.bounds();
     const fits =
       Math.min(width / fit.width, height / fit.height) * CAMERA.fitMargin;
-    const cover = Math.max(width / extent.width, height / extent.height);
+    // 地図が画面をおおう倍率（丸い地球を見せる段階では、地図の外が見えてもよい）
+    const cover = globe
+      ? 0
+      : Math.max(width / extent.width, height / extent.height);
     const min = Math.max(fits, cover);
-    return { min, max: Math.max(min, CAMERA.maxScale), fit, extent };
+    return { min, max: Math.max(min, CAMERA.maxScale), fit, extent, globe };
   }
 
-  // カメラを、拡大できる範囲と描く範囲に収める
+  // カメラを、拡大できる範囲と描く範囲に収める。丸い地球を見せる段階では、左右は地球の幅で
+  // つながる（地図の左端から右端へ回りこむ）。上下は緯度 config の camera.globeLat まで。
+  // 平らな地図に近づくほど、画面に地図の外が見えないように寄せる
   function clamp({ x, y, scale }) {
-    const { min, max, extent } = limits();
+    const { min, max, extent, globe } = limits();
     const s = Math.min(max, Math.max(min, scale));
-    const halfW = app.screen.width / 2 / s;
-    const halfH = app.screen.height / 2 / s;
+    let halfW = app.screen.width / 2 / s;
+    let halfH = app.screen.height / 2 / s;
+    let top = extent.y;
+    let bottom = extent.y + extent.height;
+    if (globe) {
+      // 平らな地図が見えはじめたら、早めに地図の端の外を見せないようにする
+      const flat = Math.min(1, 3 * (1 - world.globeShare(s)));
+      halfW *= flat;
+      halfH *= flat;
+      const width = extent.width;
+      x = extent.x + ((((x - extent.x) % width) + width) % width);
+      const pole = extent.height * (0.5 - CAMERA.globeLat / 180);
+      top += pole;
+      bottom -= pole;
+    }
     return {
       x: clampTo(x, extent.x + halfW, extent.x + extent.width - halfW),
-      y: clampTo(y, extent.y + halfH, extent.y + extent.height - halfH),
+      y: clampTo(
+        y,
+        Math.max(top, extent.y + halfH),
+        Math.min(bottom, extent.y + extent.height - halfH),
+      ),
       scale: s,
     };
   }
@@ -91,12 +115,23 @@ export function createCamera(app, world) {
   }
 
   // 画面の点 point の下にある世界の位置を動かさずに、factor 倍に拡大する。
-  // smooth が true なら、なめらかに動かす（ボタン）。false ならすぐ動かす（ホイール・指）
+  // smooth が true なら、なめらかに動かす（ボタン）。false ならすぐ動かす（ホイール・指）。
+  // 丸い地球を見せているときは、球の上でポインターの下にある所を、ポインターの下に寄せていく
   function zoomAround(point, factor, smooth) {
     const base = goal ?? wholeView();
     const { x: cx, y: cy } = center();
-    const wx = base.x + (point.x - cx) / base.scale;
-    const wy = base.y + (point.y - cy) / base.scale;
+    let wx = base.x + (point.x - cx) / base.scale;
+    let wy = base.y + (point.y - cy) / base.scale;
+    if (world.bounds().globe && world.globeShare(base.scale) >= 0.5) {
+      const at = world.toMap(point.x, point.y);
+      if (at) {
+        wx = at.u * REGION.width;
+        wy = at.v * REGION.height;
+        // 地図の左右の端をまたぐときは、今のカメラに近い側の同じ所にする
+        const width = limits().extent.width;
+        wx += Math.round((base.x - wx) / width) * width;
+      }
+    }
     const { min, max } = limits();
     const scale = Math.min(max, Math.max(min, base.scale * factor));
     goal = clamp({
@@ -256,6 +291,15 @@ export function createCamera(app, world) {
     }
     const dt = lastMs === null ? 0 : Math.min(200, Math.max(0, nowMs - lastMs));
     lastMs = nowMs;
+    // 丸い地球で、向かう先が地図の端の向こう側に回りこんだときは、近い向きに回す
+    const { extent, globe } = limits();
+    if (globe) {
+      const width = extent.width;
+      shown = {
+        ...shown,
+        x: shown.x + Math.round((goal.x - shown.x) / width) * width,
+      };
+    }
     const k = 1 - Math.exp(-dt / easeMs);
     const ratio = goal.scale / shown.scale;
     shown = {

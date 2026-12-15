@@ -1,5 +1,6 @@
 // 大陸の見た目: 海・砂浜・陸の形（海岸）と、遠くから見るときの地面・森・山を一度だけ描き、
 // 近づいたときは、画面に見えている区画（はじまりの土地と同じ広さ）の木を1本ずつ描く。
+// 海岸と遠くから見る絵は、ほかの大陸（earth.js）にも使う（makeLandmass）。
 // 区画の木は、見えたときに1フレームに1つずつ作り、多くなったら長く見ていないものから消す。
 // はじまりの土地の描く範囲の中の地面・木・山は world.js と land.js が描き、ここでは描かない
 // （遠くから見るときは、ここの森のまだらと山に代わる）。位置は世界の座標（カメラで動かす前）
@@ -11,6 +12,7 @@ import { chunkTrees, overviewOf } from "./planet.js";
 const WORLD = CONFIG.world;
 const REGION = WORLD.region;
 const CONTINENT = WORLD.continent;
+const EARTH = WORLD.earth;
 
 // 0〜1 をなめらかにつなぐ（範囲の外は 0 か 1）
 function smooth(t) {
@@ -51,10 +53,9 @@ function within(a, b) {
 
 // ----- 海岸の形 -----
 
-// 大陸を描く範囲に、config の continent.grid ごとの格子の点を並べ、陸の度合い land を調べたもの
-function landGrid(land) {
-  const step = CONTINENT.grid;
-  const rect = areaRect(CONTINENT.extent);
+// 範囲 area（u・v）に、step ごとの格子の点を並べ、陸の度合い land を調べたもの
+function landGrid(land, area, step) {
+  const rect = areaRect(area);
   const nx = Math.ceil(rect.width / step);
   const ny = Math.ceil(rect.height / step);
   const values = new Float32Array((nx + 1) * (ny + 1));
@@ -193,12 +194,13 @@ function contours(grid, level) {
 
 // ----- 遠くから見るときの地面と森 -----
 
-// 大陸の地面（季節の色を掛ける）・乾いた草・岩肌のまだらと、広葉樹の森（季節の色を掛ける）・
+// 範囲 area の地面（季節の色を掛ける）・乾いた草・岩肌のまだらと、広葉樹の森（季節の色を掛ける）・
 // 針葉樹の森を、粗い絵にして返す: { ground, dry, rocks, forest, conifers }。
-// 森は、小さな木の葉の丸をたくさん並べて、遠くから見た森の手ざわりにする
-function makeOverviewGround(renderer, overview) {
-  const rect = areaRect(CONTINENT.extent);
-  const { bake: resolution, blur, forestBake, forestBlur } = CONTINENT;
+// 森は、小さな木の葉の丸をたくさん並べて、遠くから見た森の手ざわりにする。
+// quality は絵の細かさ { bake, blur, forestBake, forestBlur }（config の continent か earth）
+function makeOverviewGround(renderer, overview, area, quality) {
+  const rect = areaRect(area);
+  const { bake: resolution, blur, forestBake, forestBlur } = quality;
   const ground = new PIXI.Graphics();
   const dry = new PIXI.Graphics();
   const rocks = new PIXI.Graphics();
@@ -266,27 +268,18 @@ function makePeaks(peaks) {
 
 // ----- 大陸 -----
 
-// 大陸の見た目を作る。renderer は絵にするときに使う。terrain は planet.js の makeTerrain、
-// nature は区画の木を置く所 { under, evergreen, snow, canopy, blossom, frost }（world.js の、
-// はじまりの土地の木と同じ入れ物。季節の色はそこで掛ける）。
-// 戻り値は {
-//   sea（海と波打ちぎわ）, sand（砂浜。陸の地面の上に重ねる）,
-//   mask（陸の形。地面を海の上に描かないための型抜き）,
-//   ground, dry, rocks（遠くから見るときの地面）, forests（遠くから見るときの森。
-//   広葉樹の森 broadleaf には季節の色を掛ける）,
-//   peaks（はじまりの土地の外の山）, homePeaks（遠くから見るときの、はじまりの土地の山）,
-//   update({ rect, scale, stage })（毎フレーム。近づき具合 0〜1 を返す） }
-export function createContinent(renderer, terrain, nature) {
-  const overview = overviewOf(terrain);
-  const rect = areaRect(CONTINENT.extent);
-  const grid = landGrid(terrain.land);
-  const [deep, middle, shallow] = CONTINENT.sea;
+// 範囲 area（u・v）の陸地の見た目を作る（はじまりの大陸と、ほかの大陸に使う）。
+// quality は細かさ（config の continent か earth）。戻り値は {
+//   sea（やや浅い海・浅瀬・波打ちぎわ。深い海は描かない）, sand（砂浜）,
+//   coast（海岸の輪。陸の形の型抜きに使う）, ground, dry, rocks（遠くから見るときの地面）,
+//   forest（広葉樹の森）, conifers（針葉樹の森）, peaks（山）, homePeaks（はじまりの土地の山） }
+export function makeLandmass(renderer, terrain, area, quality) {
+  const overview = overviewOf(terrain, area, quality);
+  const grid = landGrid(terrain.land, area, quality.grid);
+  const [, middle, shallow] = CONTINENT.sea;
   const [near, far] = CONTINENT.depth;
   const coast = contours(grid, 0);
-
-  // 海（深い所から浅瀬へ、だんだん明るく）と波打ちぎわ（砂浜の外の白い帯）
   const sea = new PIXI.Graphics();
-  sea.rect(rect.x, rect.y, rect.width, rect.height).fill(deep);
   for (const loop of contours(grid, far)) sea.poly(loop).fill(middle);
   for (const loop of contours(grid, near)) sea.poly(loop).fill(shallow);
   for (const loop of coast) {
@@ -297,26 +290,53 @@ export function createContinent(renderer, terrain, nature) {
       join: "round",
     });
   }
-  // 陸の形と、海岸に沿った砂浜（陸の地面の上に重ねる）
-  const mask = new PIXI.Graphics();
   const sand = new PIXI.Graphics();
   for (const loop of coast) {
-    mask.poly(loop).fill(0xffffff);
     sand.poly(loop).stroke({
       width: CONTINENT.beach,
       color: CONTINENT.sand,
       join: "round",
     });
   }
+  const baked = makeOverviewGround(renderer, overview, area, quality);
+  return {
+    sea,
+    sand,
+    coast,
+    ...baked,
+    peaks: makePeaks(overview.peaks),
+    homePeaks: makePeaks(overview.homePeaks),
+  };
+}
 
-  const { ground, dry, rocks, forest, conifers } = makeOverviewGround(
-    renderer,
-    overview,
-  );
+// 大陸の見た目を作る。renderer は絵にするときに使う。terrain は planet.js の makeTerrain、
+// nature は区画の木を置く所 { under, evergreen, snow, canopy, blossom, frost }（world.js の、
+// はじまりの土地の木と同じ入れ物。季節の色はそこで掛ける）。
+// 戻り値は {
+//   deep（深い海。地球全体）, sea（大陸のまわりの海と波打ちぎわ）, sand（砂浜。陸の地面の上に重ねる）,
+//   mask（陸の形。地面を海の上に描かないための型抜き。ほかの大陸の形も、あとからここに足す）,
+//   ground, dry, rocks（遠くから見るときの地面）, forests（遠くから見るときの森。
+//   広葉樹の森の入れ物 broadleaf には季節の色を掛ける。針葉樹の森の入れ物は conifers）,
+//   peaks（はじまりの土地の外の山）, homePeaks（遠くから見るときの、はじまりの土地の山）,
+//   update({ rect, scale, stage })（毎フレーム。近づき具合 0〜1 を返す） }
+export function createContinent(renderer, terrain, nature) {
+  // 深い海（地球全体。大陸のまわりより先は、近代から見える）
+  const earth = areaRect(EARTH.extent);
+  const deep = new PIXI.Graphics();
+  deep.rect(earth.x, earth.y, earth.width, earth.height).fill(CONTINENT.sea[0]);
+  const land = makeLandmass(renderer, terrain, CONTINENT.extent, CONTINENT);
+  const { sea, sand, ground, dry, rocks, forest, conifers, peaks, homePeaks } =
+    land;
+  // 陸の形（地面を海の上に描かないための型抜き）
+  const mask = new PIXI.Graphics();
+  for (const loop of land.coast) mask.poly(loop).fill(0xffffff);
+  // 遠くから見るときの森: 広葉樹（季節の色を掛ける）と針葉樹の入れ物（ほかの大陸の森も、あとから足す）
+  const broadleaf = new PIXI.Container();
+  broadleaf.addChild(forest);
+  const evergreens = new PIXI.Container();
+  evergreens.addChild(conifers);
   const forests = new PIXI.Container();
-  forests.addChild(forest, conifers);
-  const peaks = makePeaks(overview.peaks);
-  const homePeaks = makePeaks(overview.homePeaks);
+  forests.addChild(broadleaf, evergreens);
 
   // 区画の木: "ci,cj" → { layers（nature と同じ名前の Graphics。木がなければ null）, used, shown }
   const chunks = new Map();
@@ -411,6 +431,7 @@ export function createContinent(renderer, terrain, nature) {
   }
 
   return {
+    deep,
     sea,
     sand,
     mask,
@@ -418,7 +439,8 @@ export function createContinent(renderer, terrain, nature) {
     dry,
     rocks,
     forests,
-    broadleaf: forest,
+    broadleaf,
+    conifers: evergreens,
     peaks,
     homePeaks,
     update,
