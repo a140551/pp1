@@ -7,7 +7,8 @@
 // 町は都市ごとに作り、変わった都市だけを作り直す。画面に見えていない都市は隠し、
 // 遠くから見るときは、人と煙を出さない。
 // 近代からは地球全体を見せる: ほかの大陸・氷・昼と夜・航路（earth.js）を世界に足し、
-// 遠くから見るときは、丸い地球（globe.js）に代える（近づくと、平らな世界地図に戻る）
+// 遠くから見るときは、丸い地球（globe.js）に代える（近づくと、平らな世界地図に戻る）。
+// 未来からは宇宙（space.js）を後ろに置き、もっと遠くから見るときは太陽系・銀河・宇宙全体を見せる
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
 import {
@@ -32,6 +33,9 @@ import {
 import { areaRect, createContinent } from "./continent.js";
 import { createEarth } from "./earth.js";
 import { createGlobe } from "./globe.js";
+import { createSpace } from "./space.js";
+import { cosmosAt, makeCosmos, wholeOf } from "./cosmos.js";
+import { sunPoint } from "./earth.js";
 import { makePeople, movePeople, peopleCount } from "./people.js";
 import { actsWithin, recentActs } from "./interventions.js";
 import { drawEffects } from "./effects.js";
@@ -54,6 +58,7 @@ const WORLD = CONFIG.world;
 const REGION = WORLD.region;
 const STAGES = WORLD.stages;
 const EARTH = WORLD.earth;
+const SPACE = WORLD.space;
 
 // 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const HUNTING = 0; // 焚き火と小屋
@@ -156,8 +161,9 @@ const view = {
 };
 
 // 世界を作って舞台に置く。terrain は地形（planet.js の makeTerrain。大陸の川と都市は
-// map.js の seedMap で足しておく）。戻り値は { scene, bounds, update, toMap, toScreen,
-// globeShare（カメラの倍率で、丸い地球を見せる濃さ） }
+// map.js の seedMap で足しておく）。戻り値は { scene, bounds, layout, update, toMap, toScreen,
+// globeShare（カメラの倍率で、丸い地球を見せる濃さ）, inSpace（宇宙を遠くから見ていて、
+// 大地を選べないか）, spaceShare（宇宙を見せている割合。0〜1） }
 export function createWorld(app, terrain) {
   // 世界: カメラで拡大・縮小して動かす入れ物（中の部品は押せない。押したことは舞台が受け取る）
   const scene = new PIXI.Container({ isRenderGroup: true });
@@ -246,6 +252,14 @@ export function createWorld(app, terrain) {
   let bakeDirty = true; // 丸い地球の表面を描き直すか（季節の色が変わったときなど）
   let bakedAt = -Infinity; // 丸い地球の表面を描いた現実の時刻
   let bakedLook = null; // 丸い地球の表面に描いた季節の色（大まかに。細かな違いでは描き直さない）
+  let globeShown = 0; // カメラの倍率で決まる、丸い地球の割合（宇宙で地球が小さくなっても薄めない）
+  // 宇宙（未来になってから作る）。並び（銀河・宇宙全体）は、この世界の乱数の種で決める
+  const cosmos = makeCosmos(terrain.seed);
+  let space = null;
+  let level = 0; // 宇宙で見せる広さの番号（cosmos.js の cosmosAt）
+  let spaceAway = 0; // 宇宙を見せている割合（0〜1。評判の光を薄くするのに使う）
+  let farOut = false; // 宇宙を遠くから見ていて、大地を選べないか
+  let room = null; // 上の表示と下の枠のあいだ { top, bottom }（宇宙のまんなかに使う）
   // 川を描く（一度だけ）
   drawRiver(bank, water);
 
@@ -278,14 +292,38 @@ export function createWorld(app, terrain) {
   // 見せる範囲（fit）と、カメラが見せてよい範囲（extent）。どちらも世界の座標。
   // stage は今の見せる広さの番号（変わったら、カメラは新しい全体へ引いていく）。
   // 地球の段階（globe）では、「全体」で丸い地球（直径は画面の短いほうの辺の config の globe.size 倍）
-  // が収まるよう、はじまりの土地を中心にした正方形を fit にする
+  // が収まるよう、はじまりの土地を中心にした正方形を fit にする。
+  // 宇宙の段階（space）では、「全体」で今の見せる広さ（太陽系・銀河・宇宙全体）が収まる倍率に
+  // なるよう fit を決める（そのときの地球の半径が、画面で config の space.view × 画面の短いほうの辺
+  // ÷ 収める半径（ER）になる）。宇宙で見せる広さが変わったときも、stage が変わる（小数で足す）。
+  // globeScale は、丸い地球を「全体」で見せるときの倍率（カメラが、それより遠くで速く拡大する）
   function bounds() {
-    const { fit, extent, globe: round } = STAGES[stage];
+    const { fit, extent, globe: round, space: far } = STAGES[stage];
     const area = areaRect(extent);
     if (!round)
       return { stage, fit: areaRect(fit), extent: area, globe: false };
-    const side = area.width / Math.PI / EARTH.globe.size;
     const home = view.toWorld(0.5, 0.4);
+    let side = area.width / Math.PI / EARTH.globe.size;
+    if (far) {
+      const { radius } = wholeOf(level, cosmos);
+      side =
+        (CONFIG.camera.fitMargin * area.width * radius) /
+        (2 * Math.PI * SPACE.view);
+      const screenSide = Math.min(app.screen.width, app.screen.height);
+      return {
+        stage: stage + level / 10,
+        fit: {
+          x: home.x - side / 2,
+          y: home.y - side / 2,
+          width: side,
+          height: side,
+        },
+        extent: area,
+        globe: true,
+        space: true,
+        globeScale: (Math.PI * EARTH.globe.size * screenSide) / area.width,
+      };
+    }
     return {
       stage,
       fit: {
@@ -578,18 +616,65 @@ export function createWorld(app, terrain) {
     return 1 - smooth((radius / side - from) / (to - from));
   }
 
+  // 宇宙（未来から）: 太陽系・銀河・宇宙全体を描き、丸い地球を置く画面の位置を返す
+  // （地球の半径の画面の点 R。丸い地球が小さすぎるときは、宇宙が地球を点で描く）
+  function updateSpace({ nowMs, year, sun, civ, R }) {
+    if (!space) {
+      space = createSpace(app, cosmos, terrain.seed);
+      app.stage.addChildAt(space.view, app.stage.getChildIndex(scene));
+    }
+    space.view.visible = globeShown > 0.001;
+    if (!space.view.visible) return null;
+    const side = Math.min(app.screen.width, app.screen.height);
+    // 丸い地球の上で、太陽が真上にある所の向き（前のフレームの地球の向きで）
+    let facing = null;
+    if (sun) {
+      const { lon, lat } = sunPoint(sun);
+      facing = globe.facing(lon, lat);
+    }
+    const placed = space.update({
+      R,
+      side,
+      area: room,
+      worldYear: year,
+      nowMs,
+      progress: cosmosAt(civ),
+      level,
+      reputation,
+      facing,
+    });
+    return placed.earth;
+  }
+
   // 毎フレーム: 地球の世界地図（ほかの大陸と氷を、1フレームに1つずつ作る）と、昼と夜・航路を描き、
-  // 丸い地球を回す。季節の色が変わったら、丸い地球の表面を（間をあけて）描き直す
-  function updateEarth({ nowMs, sun, civ, towns, rect, scale, detail }) {
-    const round = Boolean(STAGES[stage].globe);
+  // 丸い地球を回す。季節の色が変わったら、丸い地球の表面を（間をあけて）描き直す。
+  // 宇宙の段階では、宇宙を描き、丸い地球を宇宙の中の地球の位置に置く
+  function updateEarth({ nowMs, year, sun, civ, towns, rect, scale, detail }) {
+    const { globe: round, space: far } = STAGES[stage];
     if (round && !earth) startEarth();
     if (!earth) return;
     if (!earthDone) {
       earthDone = earth.build();
       bakeDirty = true;
     }
-    globeAlpha = round ? globeShare(scale) : 0;
-    scene.visible = globeAlpha < 0.999;
+    globeShown = round ? globeShare(scale) : 0;
+    globeAlpha = globeShown;
+    scene.visible = globeShown < 0.999;
+    // 宇宙: 地球の半径の画面の点 R が小さくなったら、丸い地球を薄くし、宇宙の点に代える
+    const side = Math.min(app.screen.width, app.screen.height);
+    const R = (scale * areaRect(EARTH.extent).width) / (2 * Math.PI);
+    let at = null;
+    if (far) {
+      at = updateSpace({ nowMs, year, sun, civ, R });
+      const [small, big] = SPACE.dot;
+      globeAlpha *= smooth((R - small) / (big - small));
+      spaceAway = 1 - smooth((R / side - 0.12) / (0.3 - 0.12));
+      farOut = R / side < 0.2;
+    } else {
+      if (space) space.view.visible = false;
+      spaceAway = 0;
+      farOut = false;
+    }
     if (scene.visible) {
       earth.update({
         rect,
@@ -614,6 +699,8 @@ export function createWorld(app, terrain) {
       shade: sun ? earth.nightOf(sun) : null,
       towns,
       nowMs,
+      at,
+      space: Boolean(far),
     });
     const due = nowMs - bakedAt >= EARTH.globe.rebakeMs;
     // ほかの大陸を作っている途中でも描く（作り終えるまで、間をあけて描き直す）
@@ -717,6 +804,7 @@ export function createWorld(app, terrain) {
     }
     snow = Math.round(look.snow * 4) / 4;
     stage = stageOf(civ.current.era);
+    level = STAGES[stage].space ? cosmosAt(civ).level : 0;
     // 人が住む所が広がったら、はじまりの土地の切り開かれた森を描き直す
     if (civ.look !== era || !natureDrawn) drawNature(home, scenery, civ.look);
     natureDrawn = true;
@@ -775,14 +863,15 @@ export function createWorld(app, terrain) {
         person.g.visible = live && shown[person.town];
       }
     }
-    updateEarth({ nowMs, sun, civ, towns, rect, scale, detail });
+    updateEarth({ nowMs, year, sun, civ, towns, rect, scale, detail });
     if (scene.visible) animate(nowMs, acts, rect);
   }
 
   // 画面の位置 (x, y) を、地図の座標 { u, v } に直す（今見せてよい範囲の外なら null）。
-  // 丸い地球を見せているときは、球の上の位置から求める
+  // 丸い地球を見せているときは、球の上の位置から求める。宇宙を遠くから見ているときは null
   function toMap(x, y) {
-    if (globe && globeAlpha >= 0.5) return globe.toMap(x, y);
+    if (farOut) return null;
+    if (globe && globeShown >= 0.5) return globe.toMap(x, y);
     const p = scene.toLocal({ x, y });
     const u = p.x / REGION.width;
     const v = p.y / REGION.height;
@@ -797,9 +886,24 @@ export function createWorld(app, terrain) {
 
   // 地図の座標 u・v を、画面の位置 { x, y } に直す（丸い地球を見せているときは、球の上の位置）
   function toScreen(u, v) {
-    if (globe && globeAlpha >= 0.5) return globe.toScreen(u, v);
+    if (globe && globeShown >= 0.5) return globe.toScreen(u, v);
     return scene.toGlobal(view.toWorld(u, v));
   }
 
-  return { scene, bounds, update, toMap, toScreen, globeShare };
+  // 画面の大きさが変わったとき: 上の表示と下の枠のあいだ newArea { top, bottom } を覚える
+  function layout(newArea) {
+    room = newArea;
+  }
+
+  return {
+    scene,
+    bounds,
+    layout,
+    update,
+    toMap,
+    toScreen,
+    globeShare,
+    inSpace: () => farOut,
+    spaceShare: () => spaceAway,
+  };
 }

@@ -31,7 +31,7 @@ function makeRandom(seed) {
 
 // 輪の絵（半径 1 の円の中。まんなかから外へ、明るさが変わる）: 半径 r（0〜1.25）の所の色と濃さを
 // shade(r) → { color, alpha } で決め、細い輪を重ねて描き、絵にする
-function ringTexture(renderer, shade, outer = 1) {
+export function ringTexture(renderer, shade, outer = 1) {
   const size = 256;
   const half = size / 2;
   const g = new PIXI.Graphics();
@@ -123,7 +123,8 @@ function sphereMesh() {
 // 丸い地球を作る。戻り値は {
 //   view（舞台に置く入れ物。画面の座標）,
 //   bake(source)（世界地図の部品 source を絵にして、球の表面にする。source は壊す）,
-//   update({ alpha, scale, center, sun, towns, nowMs }), toMap(x, y), toScreen(u, v) }
+//   update({ alpha, scale, center, sun, shade, towns, nowMs, at, space }), toMap(x, y),
+//   toScreen(u, v), facing(lon, lat) }
 export function createGlobe(app) {
   const { renderer } = app;
   const view = new PIXI.Container();
@@ -199,6 +200,7 @@ export function createGlobe(app) {
   let lonC = 0; // 球のまんなかの経度と緯度
   let latC = 0;
   let radius = 1; // 球の半径（画面の点）
+  let middle = { x: 0, y: 0 }; // 球のまんなか（画面の位置。宇宙では、まんなかからずれる）
   let centerKey = null; // 表面の位置を計算した、まんなかの経度・緯度
   let starKey = null; // 星を並べた画面の大きさ
 
@@ -266,11 +268,13 @@ export function createGlobe(app) {
 
   // ----- 都市の明かりと星 -----
 
-  // 都市の明かり: 夜の側の、手前に見える町 towns（map.js の townsAt）を光らせる（画面の座標で描く）
+  // 都市の明かり: 夜の側の、手前に見える町 towns（map.js の townsAt）を光らせる（画面の座標で描く）。
+  // 球が「全体」で見せるときより小さいときは（宇宙で）、明かりも小さくする
   function drawLights(sunAt, towns) {
     lights.clear();
-    const cx = app.screen.width / 2;
-    const cy = app.screen.height / 2;
+    const { x: cx, y: cy } = middle;
+    const side = Math.min(app.screen.width, app.screen.height);
+    const small = Math.min(1, radius / ((GLOBE.size / 2) * side));
     for (const part of towns) {
       const { site, places } = part;
       if (places.length === 0) continue;
@@ -279,7 +283,7 @@ export function createGlobe(app) {
       if (p.z < 0.05) continue;
       const dark = darkness(daylight(lon, lat, sunAt)) * smooth(p.z / 0.25);
       if (dark < 0.02) continue;
-      const r = 1.5 + 2.5 * Math.sqrt(places.length / 20);
+      const r = (1.5 + 2.5 * Math.sqrt(places.length / 20)) * small;
       const [x, y] = [cx + p.x * radius, cy - p.y * radius];
       lights
         .circle(x, y, r * 2.4)
@@ -312,8 +316,19 @@ export function createGlobe(app) {
   // alpha は見せる濃さ（0 なら描かない）、scale はカメラの倍率、center は画面のまんなかに来る
   // 地図の座標 { u, v }、sun は太陽（clock.js の sunAt。夜を描かないときは null）、
   // shade は夜の暗さの絵（earth.js の nightOf。sun があるとき）、towns は町（map.js の townsAt）、
-  // nowMs は現実の時刻
-  function update({ alpha, scale, center, sun, shade, towns, nowMs }) {
+  // nowMs は現実の時刻。at は球のまんなかを置く画面の位置（なければ画面のまんなか）、
+  // space が true なら、まわりの星を描かない（宇宙の背景は space.js が描く）
+  function update({
+    alpha,
+    scale,
+    center,
+    sun,
+    shade,
+    towns,
+    nowMs,
+    at,
+    space,
+  }) {
     // 夜の暗さの絵は1枚で、描き直して使い続ける（貼るのは、はじめの1回だけ）
     if (shade) night.texture = shade.texture;
     view.visible = alpha > 0.001;
@@ -324,13 +339,14 @@ export function createGlobe(app) {
     const geo = geoOf(center.u, center.v);
     lonC = geo.lon;
     latC = geo.lat;
-    const cx = app.screen.width / 2;
-    const cy = app.screen.height / 2;
+    middle = at ?? { x: app.screen.width / 2, y: app.screen.height / 2 };
+    const { x: cx, y: cy } = middle;
     body.position.set(cx, cy);
     body.scale.set(radius, -radius);
     halo.position.set(cx, cy);
     halo.width = halo.height = radius * 2.5;
-    placeStars();
+    stars.visible = !space;
+    if (!space) placeStars();
     placeSurface();
     // 雲は、現実の時刻に合わせて東へ流す
     shifted(clouds, cloudUvs, (nowMs / GLOBE.cloudLapMs) % 1);
@@ -376,8 +392,7 @@ export function createGlobe(app) {
 
   // 画面の位置 (x, y) の、地図の座標 { u, v }（球の外なら null）
   function toMap(x, y) {
-    const cx = app.screen.width / 2;
-    const cy = app.screen.height / 2;
+    const { x: cx, y: cy } = middle;
     const geo = unproject((x - cx) / radius, -(y - cy) / radius);
     if (!geo) return null;
     let lon = geo.lon;
@@ -395,11 +410,14 @@ export function createGlobe(app) {
       const n = Math.hypot(p.x, p.y) || 1;
       p = { x: p.x / n, y: p.y / n };
     }
-    return {
-      x: app.screen.width / 2 + p.x * radius,
-      y: app.screen.height / 2 - p.y * radius,
-    };
+    return { x: middle.x + p.x * radius, y: middle.y - p.y * radius };
   }
 
-  return { view, bake, update, toMap, toScreen };
+  // 経度 lon・緯度 lat の所が、今の球の上でどちらを向いているか { x, y（上が北）, z（手前が正） }
+  //（宇宙で、太陽の向きを地球の昼の側に合わせるのに使う）
+  function facing(lon, lat) {
+    return project(lon, lat);
+  }
+
+  return { view, bake, update, toMap, toScreen, facing };
 }

@@ -89,6 +89,7 @@ async function main() {
     hudBottom = hud.bottom();
     ui.layout();
     camera.layout({ top: hudBottom, bottom: ui.top() });
+    world.layout({ top: hudBottom, bottom: ui.top() });
     debug?.layout(hudBottom);
     timeline.layout();
   }
@@ -114,7 +115,8 @@ async function main() {
     const power = powerAt(nowMs, records, acts); // 神の力（現実の時間でたまる）
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
     camera.update(nowMs);
-    mood.update(faith.reputation);
+    // 評判の光（宇宙を見ているときは、宇宙の背景の色で評判を見せるので薄くする）
+    mood.update(faith.reputation, 1 - world.spaceShare());
     // 季節: 世界年の暦の月日から決める、季節のめぐりの進み具合
     // （めぐりが速すぎて見えないときは null。夏の色で止める）
     const season = seasonShown(rate) ? seasonPhase(worldYear) : null;

@@ -14,7 +14,7 @@ export function mixColor(a, b, t) {
 }
 
 // 上から下へ色が変わるグラデーション（stops は [位置 0〜1, 色, 濃さ]）
-function verticalGradient(stops) {
+export function verticalGradient(stops) {
   return new PIXI.FillGradient({
     type: "linear",
     start: { x: 0, y: 0 },
@@ -44,10 +44,12 @@ export function createMood(app) {
   app.stage.addChild(mood);
   let drawn = null; // 描いてある「向き・濃さ・画面の大きさ」
 
-  // 毎フレーム: 評判 reputation（−100〜+100）の大きさに合わせて、光の濃さを変える
-  function update(reputation) {
+  // 毎フレーム: 評判 reputation（−100〜+100）の大きさに合わせて、光の濃さを変える。
+  // amount（0〜1）は光をのせる割合（宇宙を見ているときは、背景の色で評判を見せるので薄くする）
+  function update(reputation, amount = 1) {
     const t = reputation / CONFIG.faith.limit;
-    const strength = t >= 0 ? t * tint.goodAlpha : -t * tint.badAlpha;
+    const strength =
+      (t >= 0 ? t * tint.goodAlpha : -t * tint.badAlpha) * amount;
     const alpha = Math.round(strength * 200) / 200; // 少し変わっただけでは描き直さない
     const { width, height } = app.screen;
     const key = `${Math.sign(t)} ${alpha} ${width} ${height}`;
