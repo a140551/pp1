@@ -240,7 +240,7 @@ export function createUi(
     if (event.target !== app.stage) return;
     const place = world.toMap(point.x, point.y);
     if (!place) {
-      // 宇宙を遠くから見ているときは、まず惑星に近づいてもらう
+      // 宇宙を遠くから見ているときと、ほかの天体を見ているときは、まず地球に近づいてもらう
       const miss = world.inSpace()
         ? UI.spaceMiss
         : TARGETS[TYPES[selected].target].miss;

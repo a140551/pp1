@@ -8,7 +8,9 @@
 // 遠くから見るときは、人と煙を出さない。
 // 近代からは地球全体を見せる: ほかの大陸・氷・昼と夜・航路（earth.js）を世界に足し、
 // 遠くから見るときは、丸い地球（globe.js）に代える（近づくと、平らな世界地図に戻る）。
-// 未来からは宇宙（space.js）を後ろに置き、もっと遠くから見るときは太陽系・銀河・宇宙全体を見せる
+// 未来からは宇宙（space.js）を後ろに置き、もっと遠くから見るときは太陽系・銀河・宇宙全体を見せる。
+// 宇宙の中を自由に動かす操作（カメラから受け取る）は、宇宙に渡す。ほかの天体を見ているあいだは、
+// 平らな地図に代えず、大地も選べない
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
 import {
@@ -162,8 +164,10 @@ const view = {
 
 // 世界を作って舞台に置く。terrain は地形（planet.js の makeTerrain。大陸の川と都市は
 // map.js の seedMap で足しておく）。戻り値は { scene, bounds, layout, update, toMap, toScreen,
-// globeShare（カメラの倍率で、丸い地球を見せる濃さ）, inSpace（宇宙を遠くから見ていて、
-// 大地を選べないか）, spaceShare（宇宙を見せている割合。0〜1） }
+// globeShare（カメラの倍率で、丸い地球を見せる濃さ）, inSpace（宇宙を遠くから見ているか、ほかの天体を
+// 見ていて、大地を選べないか）, spaceShare（宇宙を見せている割合。0〜1）,
+// spaceZoom・spaceGrab・spacePan・spaceDrop・spaceAuto（宇宙の中を自由に動かす操作。space.js の
+// zoomAt・grab・pan・drop・auto。宇宙を見せていないときは何もせず false） }
 export function createWorld(app, terrain) {
   // 世界: カメラで拡大・縮小して動かす入れ物（中の部品は押せない。押したことは舞台が受け取る）
   const scene = new PIXI.Container({ isRenderGroup: true });
@@ -296,7 +300,8 @@ export function createWorld(app, terrain) {
   // 宇宙の段階（space）では、「全体」で今の見せる広さ（太陽系・銀河・宇宙全体）が収まる倍率に
   // なるよう fit を決める（そのときの地球の半径が、画面で config の space.view × 画面の短いほうの辺
   // ÷ 収める半径（ER）になる）。宇宙で見せる広さが変わったときも、stage が変わる（小数で足す）。
-  // globeScale は、丸い地球を「全体」で見せるときの倍率（カメラが、それより遠くで速く拡大する）
+  // globeScale は、丸い地球を「全体」で見せるときの倍率（カメラが、それより遠くで速く拡大する）。
+  // maxScale は、ほかの天体を見ているときの、近づける倍率の上限（地球を見ているときはない）
   function bounds() {
     const { fit, extent, globe: round, space: far } = STAGES[stage];
     const area = areaRect(extent);
@@ -310,6 +315,7 @@ export function createWorld(app, terrain) {
         (CONFIG.camera.fitMargin * area.width * radius) /
         (2 * Math.PI * SPACE.view);
       const screenSide = Math.min(app.screen.width, app.screen.height);
+      const maxR = space ? space.maxR(screenSide) : Infinity;
       return {
         stage: stage + level / 10,
         fit: {
@@ -322,6 +328,9 @@ export function createWorld(app, terrain) {
         globe: true,
         space: true,
         globeScale: (Math.PI * EARTH.globe.size * screenSide) / area.width,
+        maxScale: Number.isFinite(maxR)
+          ? (2 * Math.PI * maxR) / area.width
+          : undefined,
       };
     }
     return {
@@ -606,9 +615,16 @@ export function createWorld(app, terrain) {
     return source;
   }
 
+  // 宇宙で、ほかの天体を見ているか（そのあいだは、平らな地図に代えず、大地も選べない）
+  function awayFromEarth() {
+    return Boolean(STAGES[stage].space && space && !space.earthFocused());
+  }
+
   // 丸い地球を見せる濃さ: 地球の半径が画面の短いほうの辺の config の globe.fade[0] 倍までは
-  // 丸い地球だけ、fade[1] 倍からは平らな地図だけ（そのあいだは重ねて、だんだん入れ替える）
+  // 丸い地球だけ、fade[1] 倍からは平らな地図だけ（そのあいだは重ねて、だんだん入れ替える）。
+  // 宇宙でほかの天体を見ているあいだは、いつも 1
   function globeShare(scale) {
+    if (awayFromEarth()) return 1;
     const { u } = EARTH.extent;
     const radius = (scale * (u[1] - u[0]) * REGION.width) / (2 * Math.PI);
     const side = Math.min(app.screen.width, app.screen.height);
@@ -668,8 +684,19 @@ export function createWorld(app, terrain) {
       at = updateSpace({ nowMs, year, sun, civ, R });
       const [small, big] = SPACE.dot;
       globeAlpha *= smooth((R - small) / (big - small));
-      spaceAway = 1 - smooth((R / side - 0.12) / (0.3 - 0.12));
-      farOut = R / side < 0.2;
+      // 地球が画面の外にあるときは、丸い地球を描かない
+      const { width, height } = app.screen;
+      const margin = R * 1.3;
+      const outside =
+        at &&
+        (at.x < -margin ||
+          at.x > width + margin ||
+          at.y < -margin ||
+          at.y > height + margin);
+      if (outside) globeAlpha = 0;
+      const away = awayFromEarth();
+      spaceAway = away ? 1 : 1 - smooth((R / side - 0.12) / (0.3 - 0.12));
+      farOut = away || R / side < 0.2;
     } else {
       if (space) space.view.visible = false;
       spaceAway = 0;
@@ -895,6 +922,11 @@ export function createWorld(app, terrain) {
     room = newArea;
   }
 
+  // 宇宙を見せているか（宇宙の中を自由に動かす操作を、宇宙に渡すか）
+  function spaceShown() {
+    return Boolean(STAGES[stage].space && space && space.view.visible);
+  }
+
   return {
     scene,
     bounds,
@@ -905,5 +937,11 @@ export function createWorld(app, terrain) {
     globeShare,
     inSpace: () => farOut,
     spaceShare: () => spaceAway,
+    spaceZoom: (point, factor, centred) =>
+      spaceShown() && space.zoomAt(point, factor, centred),
+    spaceGrab: (point, force) => spaceShown() && space.grab(point, force),
+    spacePan: (point) => space?.pan(point),
+    spaceDrop: () => space?.drop(),
+    spaceAuto: () => space?.auto(),
   };
 }

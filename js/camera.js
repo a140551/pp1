@@ -4,8 +4,10 @@
 // 縮小できるのは、世界が見せる範囲（world.bounds の fit）が収まるところまでで、描く範囲（extent）の
 // 外は見せない。ボタンで動かすときのなめらかさは、前のフレームからの現実の時間（Date）で決める。
 // 時代が進んで見せる広さ（world.bounds の stage）が変わったら、全体を見せていれば、
-// 新しい全体へゆっくり引いていく。宇宙（未来から）を遠くから見ているときは、拡大・縮小を速くし、
-// 画面のまんなかを中心にする（まんなかに来る所は world.js が決める）。ドラッグは地球を回すだけ
+// 新しい全体へゆっくり引いていく。宇宙（未来から）を遠くから見ているときは、拡大・縮小を速くする。
+// 宇宙の中のドラッグ・ホイール・2本の指は、world.js（space.js）に渡す（カメラは倍率だけを変え、
+// どこを見せるかは space.js が決める）。丸い地球の上のドラッグと、丸い地球に近いときは、
+// これまでと同じに地球を回し、ポインターの下の所へ近づく
 import { CONFIG } from "./config.js";
 import { createButton } from "./draw.js";
 
@@ -18,9 +20,10 @@ function clampTo(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
 }
 
-// カメラを作り、ボタンを舞台に置く。world は { scene, bounds(), toMap(x, y), globeShare(scale) }
-// を持つ（world.js。bounds() は { stage, fit, extent, globe（丸い地球を見せる段階か）,
-// space（宇宙を見せる段階か）, globeScale（宇宙で、丸い地球を「全体」で見せる倍率） }）。
+// カメラを作り、ボタンを舞台に置く。world は { scene, bounds(), toMap(x, y), globeShare(scale),
+// spaceZoom・spaceGrab・spacePan・spaceDrop・spaceAuto } を持つ（world.js。bounds() は
+// { stage, fit, extent, globe（丸い地球を見せる段階か）, space（宇宙を見せる段階か）,
+// globeScale（宇宙で、丸い地球を「全体」で見せる倍率）, maxScale（近づける倍率の上限。なければ config） }）。
 // 丸い地球を見せる段階では、丸い地球だけのあいだは左右がつながっていて、何周でも回せる。
 // 戻り値は { layout(area), update(nowMs), dragged(), dragging() }。
 // area は世界がよく見える画面の上下の範囲 { top, bottom }（上の表示と下の枠のあいだ）
@@ -41,8 +44,8 @@ export function createCamera(app, world) {
   // 右端のボタン（上から ＋・−・全体）
   const buttons = new PIXI.Container();
   const list = [
-    createButton("＋", () => zoomAround(center(), buttonStep(), true)),
-    createButton("−", () => zoomAround(center(), 1 / buttonStep(), true)),
+    createButton("＋", () => zoomAround(center(), buttonStep(), true, true)),
+    createButton("−", () => zoomAround(center(), 1 / buttonStep(), true, true)),
     createButton("全体", () => showAll()),
   ];
   for (const button of list) buttons.addChild(button.view);
@@ -75,7 +78,7 @@ export function createCamera(app, world) {
   // 拡大できる範囲 { min, max } と、見せる範囲 fit・描く範囲 extent（世界の座標）
   function limits() {
     const { width, height } = app.screen;
-    const { fit, extent, globe, space, globeScale } = world.bounds();
+    const { fit, extent, globe, space, globeScale, maxScale } = world.bounds();
     const fits =
       Math.min(width / fit.width, height / fit.height) * CAMERA.fitMargin;
     // 地図が画面をおおう倍率（丸い地球を見せる段階では、地図の外が見えてもよい）
@@ -83,7 +86,8 @@ export function createCamera(app, world) {
       ? 0
       : Math.max(width / extent.width, height / extent.height);
     const min = Math.max(fits, cover);
-    const max = Math.max(min, CAMERA.maxScale);
+    // 宇宙でほかの天体を見ているときは、その天体に合わせた上限まで
+    const max = Math.max(min, maxScale ?? CAMERA.maxScale);
     return { min, max, fit, extent, globe, space, globeScale };
   }
 
@@ -132,7 +136,9 @@ export function createCamera(app, world) {
     });
   }
 
+  // 「全体」: 宇宙でも、「全体」からの見え方に戻す
   function showAll() {
+    world.spaceAuto();
     goal = wholeView();
     whole = true;
     easeMs = CAMERA.easeMs;
@@ -140,10 +146,24 @@ export function createCamera(app, world) {
 
   // 画面の点 point の下にある世界の位置を動かさずに、factor 倍に拡大する。
   // smooth が true なら、なめらかに動かす（ボタン）。false ならすぐ動かす（ホイール・指）。
+  // centred はボタン（画面のまんなかで）か。
   // 丸い地球を見せているときは、球の上でポインターの下にある所を、ポインターの下に寄せていく。
-  // 宇宙で、ポインターが地球の上にないときは、画面のまんなかを中心にする
-  function zoomAround(point, factor, smooth) {
+  // 宇宙の中で、宇宙が受け持つとき（space.js の zoomAt）は、倍率だけを変える（ポインターの下の所は
+  // space.js が動かさない）。受け持たず、ポインターが地球の上にないときは、画面のまんなかを中心にする
+  function zoomAround(point, factor, smooth, centred = false) {
     const base = goal ?? wholeView();
+    if (world.spaceZoom(point, factor, centred)) {
+      const { min, max } = limits();
+      goal = clamp({
+        x: base.x,
+        y: base.y,
+        scale: Math.min(max, Math.max(min, base.scale * factor)),
+      });
+      if (!smooth) shown = goal;
+      whole = false;
+      easeMs = CAMERA.easeMs;
+      return;
+    }
     const { x: cx, y: cy } = center();
     let wx = base.x + (point.x - cx) / base.scale;
     let wy = base.y + (point.y - cy) / base.scale;
@@ -187,24 +207,37 @@ export function createCamera(app, world) {
     };
   }
 
-  // 今押している指から、ドラッグか2本の指の操作を始め直す
+  // 今押している指から、ドラッグか2本の指の操作を始め直す。
+  // 宇宙の中を動かしていたら、いったん終える（画面のまんなかの天体を、見ている天体にする）
   function restart() {
     easeMs = CAMERA.easeMs;
+    world.spaceDrop();
     const from = goal ?? wholeView();
     grab = null;
     pinch = null;
     if (pointers.size === 1) {
       const [p] = pointers.values();
-      grab = { x: p.x, y: p.y, from, scale: dragScale(from.scale) };
+      grab = {
+        x: p.x,
+        y: p.y,
+        from,
+        scale: dragScale(from.scale),
+        space: world.spaceGrab(p, false), // 宇宙の中を動かすか（地球を回すのではなく）
+      };
     } else if (pointers.size >= 2) {
       const shape = pinchShape();
       const { x: cx, y: cy } = center();
+      // 宇宙の中では、2本の指のまんなかの所を見ている天体に留めて、倍率だけを変え、
+      // まんなかの動きで宇宙を動かす
+      const space =
+        world.spaceZoom(shape, 1, false) && world.spaceGrab(shape, true);
       // 宇宙を遠くから見ているときは、画面のまんなかを中心に拡大する
       const still = farInSpace(from.scale);
       pinch = {
         distance: shape.distance,
         from,
         still,
+        space,
         x: still ? from.x : from.x + (shape.x - cx) / from.scale,
         y: still ? from.y : from.y + (shape.y - cy) / from.scale,
       };
@@ -233,12 +266,17 @@ export function createCamera(app, world) {
         max,
         Math.max(min, (pinch.from.scale * shape.distance) / pinch.distance),
       );
-      const at = pinch.still ? center() : shape;
-      goal = clamp({
-        x: pinch.x - (at.x - cx) / scale,
-        y: pinch.y - (at.y - cy) / scale,
-        scale,
-      });
+      if (pinch.space) {
+        world.spacePan(shape);
+        goal = clamp({ x: pinch.from.x, y: pinch.from.y, scale });
+      } else {
+        const at = pinch.still ? center() : shape;
+        goal = clamp({
+          x: pinch.x - (at.x - cx) / scale,
+          y: pinch.y - (at.y - cy) / scale,
+          scale,
+        });
+      }
       shown = goal;
       whole = false;
       return;
@@ -248,6 +286,11 @@ export function createCamera(app, world) {
     const dy = p.y - grab.y;
     if (!moved && Math.hypot(dx, dy) < CAMERA.dragPx) return;
     moved = true;
+    if (grab.space) {
+      world.spacePan(p);
+      whole = false;
+      return;
+    }
     const { from } = grab;
     goal = clamp({
       x: from.x - dx / grab.scale,
@@ -319,6 +362,7 @@ export function createCamera(app, world) {
     if (now !== stage) {
       stage = now;
       if (whole) {
+        world.spaceAuto();
         goal = wholeView();
         easeMs = CAMERA.stageMs;
       } else {
