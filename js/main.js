@@ -5,12 +5,20 @@
 //   「乱数の種」から、神の力は「最初に開いた時刻と介入の記録」と今の時刻から、毎フレーム計算し直す。
 //   世界年 ＝ Σ（区間の現実の長さ × その区間の倍率）（clock.js）
 import { CONFIG } from "./config.js";
-import { addRate, openRecords, setLastSeen, setReligion } from "./store.js";
 import {
+  addRate,
+  debugMode,
+  openRecords,
+  setLastSeen,
+  setReligion,
+} from "./store.js";
+import {
+  dayShown,
   getNow,
   rateAt,
   seasonPhase,
   seasonShown,
+  sunAt,
   worldYearAt,
 } from "./clock.js";
 import { civilizationAt } from "./civ.js";
@@ -19,17 +27,24 @@ import { faithAt } from "./faith.js";
 import { powerAt } from "./power.js";
 import { awayAt, historyAt } from "./history.js";
 import { seedTechs, techBook } from "./tech.js";
-import { createSky } from "./draw.js";
+import { makeTerrain } from "./planet.js";
+import { seedMap } from "./map.js";
+import { createMood } from "./draw.js";
 import { createWorld } from "./world.js";
+import { createCamera } from "./camera.js";
 import { createHud } from "./hud.js";
 import { createUi } from "./ui.js";
 import { createTimeline } from "./timeline.js";
+import { createDebug } from "./debug.js"; // 確認用（release の前に外す）
 
 async function main() {
   // ページを開いたら、まず記録（倍率と介入）を読む（なければ作る）
   const records = openRecords(getNow().getTime());
   // この世界の乱数の種で、技術の必要な発展度と、研究する順を決める
   seedTechs(records.seed);
+  // この世界の乱数の種で、地形（陸と海・山・森）と、大陸の川・都市・道を決める
+  const terrain = makeTerrain(records.seed);
+  seedMap(terrain);
   // 前に見ていた現実の時刻（はじめて開いたときは、ない）。「留守の間に起きたこと」に使う
   const lastSeen = records.lastSeen;
   let awayChecked = false;
@@ -40,34 +55,42 @@ async function main() {
     antialias: true,
     autoDensity: true,
     resolution: window.devicePixelRatio || 1,
-    background: CONFIG.color.skyTop,
+    background: CONFIG.color.background,
   });
   document.body.appendChild(app.canvas);
 
-  // 舞台に置く順（あとに置いたものが手前に見える）
-  const sky = createSky(app);
-  const world = createWorld(app);
+  // 舞台に置く順（あとに置いたものが手前に見える）。
+  // 世界（地形はこの世界の乱数の種で決まる）・評判の光・上の表示・カメラのボタン・下の枠・年表
+  const world = createWorld(app, terrain);
+  const mood = createMood(app);
   const hud = createHud(app, records);
+  // カメラ: 世界を拡大・縮小して動かす（ドラッグしたときは介入を起こさない）
+  const camera = createCamera(app, world);
   // 下の枠: 選んだ介入を、大地をクリックした場所で、その時の現実の時刻に起こす。
   // 時の速さのスライダーで変えた倍率は、変えた現実の時刻 t とともに倍率の記録に足す
   const ui = createUi(app, {
     world,
+    camera,
     act: (type, u, v) => intervene(records, type, u, v, getNow().getTime()),
     changeRate: (rate, t) => addRate(records, { t, rate }),
     openTimeline: () => timeline.open(),
     openTech: () => timeline.openTech(),
   });
+  // 確認用（release の前に外す）: アドレスに ?debug を付けて開いたときだけ、時代などへ飛ぶ枠を出す
+  const debug = debugMode ? createDebug(app, records) : null;
   // 年表と技術の一覧（いちばん手前。開いているあいだは、ほかを押せない）
   const timeline = createTimeline(app);
 
   // 画面の大きさが変わったら、並べ直す。
-  // 世界の地平線は上の表示の下に置き、空は地平線まで描く
+  // 「全体」では、世界を上の表示と下の枠のあいだに収めて見せる
   let hudBottom = 0;
   function layout() {
     hud.layout();
     hudBottom = hud.bottom();
-    sky.layout(world.layout(hudBottom));
     ui.layout();
+    camera.layout({ top: hudBottom, bottom: ui.top() });
+    world.layout({ top: hudBottom, bottom: ui.top() });
+    debug?.layout(hudBottom);
     timeline.layout();
   }
 
@@ -91,14 +114,19 @@ async function main() {
     }
     const power = powerAt(nowMs, records, acts); // 神の力（現実の時間でたまる）
     const ruins = ruinsAt(acts, civ); // 焼けたり壊れたりして、まだ建て直されていない建物
-    sky.update(faith.reputation);
+    camera.update(nowMs);
+    // 評判の光（宇宙を見ているときは、宇宙の背景の色で評判を見せるので薄くする）
+    mood.update(faith.reputation, 1 - world.spaceShare());
     // 季節: 世界年の暦の月日から決める、季節のめぐりの進み具合
     // （めぐりが速すぎて見えないときは null。夏の色で止める）
     const season = seasonShown(rate) ? seasonPhase(worldYear) : null;
+    // 太陽: 世界年の暦の時刻と日付から決める（1日が速すぎて見えないときは null。夜を描かない）
+    const sun = dayShown(rate) ? sunAt(worldYear, season !== null) : null;
     world.update({
       nowMs,
       year: worldYear,
       season,
+      sun,
       civ,
       acts,
       ruins,
@@ -124,8 +152,8 @@ async function main() {
     if (!(nowMs - records.lastSeen < CONFIG.timeline.lastSeenEveryMs)) {
       setLastSeen(records, nowMs);
     }
-    // 上の表示が下に伸びたら、並べ直して地平線を下げる
-    // （縮んだときは、地平線が上下に揺れないよう、画面の大きさが変わるまでそのまま）
+    // 上の表示が下に伸びたら、並べ直す（「全体」で見せる範囲が変わる。
+    // 縮んだときは、揺れないよう、画面の大きさが変わるまでそのまま）
     if (hud.bottom() > hudBottom) layout();
   }
 

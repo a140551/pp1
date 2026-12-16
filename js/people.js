@@ -1,9 +1,9 @@
 // 人の見た目と歩き方: 人口から人の数を決め、都市のまわりや道を行き来させる。
 // 歩く位置は、現実の時刻から計算する（フレーム数は数えない）。
-// view は画面の中の大地の位置と大きさ（world.js が作る）
+// view は地図の座標を世界の座標に直す関数と、大きさの基準（world.js が作る）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
-import { roadPoint, sitesInLook, shareAmong, ROADS } from "./map.js";
+import { roadPoint, ROADS } from "./map.js";
 import { hash } from "./buildings.js";
 
 const WORLD = CONFIG.world;
@@ -19,7 +19,7 @@ export function peopleCount(population) {
   return Math.min(max, Math.max(min, count));
 }
 
-// 人の形（足もとを原点に、奥行き 1 の大きさで描く。置くときに奥行きで縮める）
+// 人の形（足もとを原点に描く）
 function drawPerson(g, view, cloth, skin) {
   const u = view.unit * WORLD.people.scale;
   const legs = mixColor(cloth, 0x000000, 0.45);
@@ -32,20 +32,20 @@ function drawPerson(g, view, cloth, skin) {
   g.circle(0, -u * 0.235, u * 0.04).fill(skin);
 }
 
-// 大地の見た目 era の人を count 人作って、container に置く。戻り値は人の一覧。
-// 人は都市のまわりを行き来する。焚き火と小屋のころは焚き火のそばにも集まり、
-// 道ができると道を行き来する人も出る（橋のある道は使わない）
-export function makePeople(container, view, era, count) {
+// 大地の見た目 era の人を作って、container に置く。戻り値は人の一覧。
+// groups は都市ごとの { site（都市）, count（人数）, town（町の並びの番号）, home（はじまりの土地の
+// 都市か） }。人は都市のまわりを行き来する。焚き火と小屋のころは焚き火のそばにも集まり、
+// 道ができると、はじまりの土地の道を行き来する人も出る（橋のある道は使わない）
+export function makePeople(container, view, era, groups) {
   const people = [];
-  const sites = sitesInLook(era);
-  const counts = shareAmong(sites, count);
-  const roads = era >= CITY ? ROADS.filter((road) => !road.bridge) : [];
+  const roads =
+    era >= CITY ? ROADS.filter((road) => road.bridges.length === 0) : [];
   const { clothes, skin } = WORLD.people;
   const { walkMs } = WORLD.motion;
   const colors = clothes[Math.min(era, clothes.length - 1)];
   let n = 0;
-  sites.forEach((site, i) => {
-    for (let k = 0; k < counts[i]; k++, n++) {
+  for (const { site, count, town, home } of groups) {
+    for (let k = 0; k < count; k++, n++) {
       const h = (j) => hash(n + 1, j);
       const person = {
         site,
@@ -54,15 +54,16 @@ export function makePeople(container, view, era, count) {
         angle: 2 * Math.PI * h(3),
         amp: 0.3 + 0.4 * h(4), // 行き来する角度の幅
         r: 1.2 + 0.25 * h(5), // 都市の中心からの距離（城壁の外）
+        town, // 町の並びの番号（見えていない都市の人は動かさない）
         g: new PIXI.Graphics(),
       };
-      if (era === HUNTING && k < Math.ceil(counts[i] * 0.4)) {
+      if (era === HUNTING && k < Math.ceil(count * 0.4)) {
         person.r = 0.18 + 0.16 * h(5); // 焚き火のそば
         person.amp = 0.12 + 0.15 * h(4);
       } else if (era === HUNTING) {
         person.r = 0.95 + 0.5 * h(5);
         person.amp = 0.4 + 0.5 * h(4);
-      } else if (roads.length > 0 && n % 3 === 2) {
+      } else if (home && roads.length > 0 && n % 3 === 2) {
         person.road = roads[n % roads.length];
         person.t0 = 0.12 + 0.2 * h(6);
         person.t1 = person.t0 + 0.25 + 0.3 * h(7);
@@ -72,7 +73,7 @@ export function makePeople(container, view, era, count) {
       container.addChild(person.g);
       people.push(person);
     }
-  });
+  }
   return people;
 }
 
@@ -94,15 +95,13 @@ export function movePeople(people, view, nowMs) {
       u = site.u + person.r * site.rx * Math.cos(angle);
       v = site.v + person.r * site.ry * Math.sin(angle);
     }
-    const { x, y } = view.toScreen(u, v);
-    const k = view.depth(v);
+    const { x, y } = view.toWorld(u, v);
     // 歩くたびに少し上下する（行き来の端で向きを変えるときは止まる。
     // 一歩のタイミングは人ごとにずらす）
     const moving = Math.abs(Math.cos(phase));
     const stride = (Math.PI * nowMs) / stepMs + person.phase * 10;
-    const bob = Math.abs(Math.sin(stride)) * moving * view.unit * 0.03 * k;
+    const bob = Math.abs(Math.sin(stride)) * moving * view.unit * 0.03;
     person.g.position.set(x, y - bob);
-    person.g.scale.set(k);
     person.g.zIndex = y;
   }
 }

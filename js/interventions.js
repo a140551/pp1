@@ -7,12 +7,13 @@ import { worldYearAt } from "./clock.js";
 import { civilizationAt, formatScore } from "./civ.js";
 import { faithAt, fearSpans, moodOf, templeTimes } from "./faith.js";
 import {
-  SITES,
+  allSites,
+  isLand,
+  nearestRiver,
   nearestSite,
   riverAt,
-  riverGap,
-  sitesInLook,
-  townAt,
+  riverGapOf,
+  townsAt,
 } from "./map.js";
 import { formatWait, powerAt } from "./power.js";
 import { addIntervention } from "./store.js";
@@ -60,30 +61,36 @@ function townPlace(site) {
   return { u: site.u, v: site.v, rx: site.rx * k, ry: site.ry * k };
 }
 
-// 起きた介入 act の範囲 { u, v, rx, ry }。川で起きる介入（river が true）の範囲は、
-// 奥行き v の川を中心に、川岸から外へ rx まで、川に沿って上下に ry まで
+// 起きた介入 act の範囲 { u, v, rx, ry }。人が住む所で起きる介入は、いちばん近い都市
+// （はじまりの土地と大陸の都市から）で起きる。川で起きる介入の範囲（river にその川を持つ）は、
+// いちばん近い川の、奥行き v の所を中心に、川岸から外へ rx まで、川に沿って上下に ry まで
 export function placeOf(act) {
   const { target, area } = TYPES[act.type];
   if (target === "town") {
-    return townPlace(nearestSite(SITES, act.u, act.v).site);
+    return townPlace(nearestSite(allSites(), act.u, act.v).site);
   }
   if (target === "river") {
-    const { u } = riverAt(act.v);
-    return { u, v: act.v, rx: area.u, ry: area.v, river: true };
+    const { river, v } = nearestRiver(act.u, act.v);
+    const { u } = riverAt(v, river);
+    return { u, v, rx: area.u, ry: area.v, river };
   }
   return { u: act.u, v: act.v, rx: area.u, ry: area.v };
 }
 
-// 大地の見た目 look のときに、場所 [u, v] を選んで介入 type を起こすときの範囲（placeOf と同じ形）。
-// 人が住む所で起きる介入は、建物のある都市のうち、範囲に入っているいちばん近い所に、
-// 川で起きる介入は、同じ奥行きの川に寄せる。起こせない場所なら null
-export function placeFor(type, u, v, look) {
+// 文明 civ のときに、場所 [u, v] を選んで介入 type を起こすときの範囲（placeOf と同じ形）。
+// 人が住む所で起きる介入は、建物のある都市（map.js の townsAt）のうち、範囲に入っている
+// いちばん近い所に、川で起きる介入は、いちばん近い川の同じ奥行きの所に寄せる。
+// 海の上と、起こせない場所なら null
+export function placeFor(type, u, v, civ) {
   const { target, area } = TYPES[type];
+  if (!isLand(u, v)) return null;
   if (target === "river") {
-    return riverGap(u, v) < area.u ? placeOf({ type, u, v }) : null;
+    const { river } = nearestRiver(u, v);
+    return riverGapOf(river, u, v) < area.u ? placeOf({ type, u, v }) : null;
   }
   if (target !== "town") return placeOf({ type, u, v });
-  const near = nearestSite(sitesInLook(look), u, v);
+  const sites = townsAt(civ).map((part) => part.site);
+  const near = nearestSite(sites, u, v);
   if (!near || near.distance > CONFIG.interventions.townArea) return null;
   return townPlace(near.site);
 }
@@ -97,7 +104,7 @@ function spreadAt(place, v, grow = 1) {
 
 // 場所 [u, v] が、範囲 place に入っているか
 function inside(place, u, v) {
-  if (place.river) return riverGap(u, v) < spreadAt(place, v);
+  if (place.river) return riverGapOf(place.river, u, v) < spreadAt(place, v);
   return Math.hypot((u - place.u) / place.rx, (v - place.v) / place.ry) < 1;
 }
 
@@ -120,13 +127,14 @@ export function outlineOf(place, grow = 1) {
     }
     return points;
   }
-  const from = Math.max(0, place.v - place.ry);
-  const to = Math.min(1, place.v + place.ry);
+  const { source, mouth } = place.river; // 川が流れている上下の範囲
+  const from = Math.max(source, place.v - place.ry);
+  const to = Math.min(mouth, place.v + place.ry);
   const right = [];
   const left = [];
   for (let i = 0; i <= 24; i++) {
     const v = from + ((to - from) * i) / 24;
-    const river = riverAt(v);
+    const river = riverAt(v, place.river);
     const w = river.half + spreadAt(place, v, grow);
     right.push([river.u + w, v]);
     left.push([river.u - w, v]);
@@ -151,15 +159,17 @@ function timed(record, rates) {
   return timedActs.get(record);
 }
 
-// 雨 → その雨が続いて起きた洪水（毎回同じものを使い、演出や壊れた建物と結びつける）
+// 雨 → その雨が続いて起きた洪水（毎回同じものを使い、演出や壊れた建物と結びつける）。
+// 洪水は、雨にいちばん近い川の、雨と同じ奥行き（川が流れている範囲の中）で起きる
 const floodsByRain = new WeakMap();
 
 function floodFrom(rain) {
   if (!floodsByRain.has(rain)) {
+    const { river, v } = nearestRiver(rain.u, rain.v);
     floodsByRain.set(rain, {
       type: "flood",
-      u: riverAt(rain.v).u,
-      v: rain.v,
+      u: riverAt(v, river).u,
+      v,
       t: rain.t,
       at: rain.at,
       cause: rain,
@@ -208,7 +218,7 @@ export function intervene(records, type, u, v, nowMs) {
   // 今の時点（allActs で、この介入に付く時点と同じ求め方）
   const at = worldYearAt(nowMs, records.rates);
   const civ = civilizationAt(at, before);
-  const place = placeFor(type, u, v, civ.look);
+  const place = placeFor(type, u, v, civ);
   if (!place) return { ok: false, message: TARGETS[TYPES[type].target].miss };
   const act = { type, u: place.u, v: place.v, t: nowMs };
   addIntervention(records, act);
@@ -327,7 +337,7 @@ function lostPlaces(act, acts) {
   const { target, ruin } = TYPES[act.type];
   const before = acts.filter((other) => other.t < act.t);
   const civ = civilizationAt(act.at, civEffects(before));
-  const town = townAt(civ.look, civ.buildings);
+  const town = townsAt(civ);
   let origin;
   let lost;
   if (target === "river") {
@@ -336,7 +346,7 @@ function lostPlaces(act, acts) {
       .flatMap((t) => t.places)
       .filter((place) => inside(origin, place.u, place.v));
   } else {
-    const { site } = nearestSite(SITES, act.u, act.v);
+    const { site } = nearestSite(allSites(), act.u, act.v);
     const places = town.find((t) => t.site === site)?.places ?? [];
     if (places.length === 0) return [];
     origin = places[act.t % places.length];
@@ -362,7 +372,7 @@ export function ruinsAt(acts, civ) {
     return ruin && y >= act.at && y - act.at < ruin.years;
   });
   if (recent.length === 0) return ruins;
-  const town = townAt(civ.look, civ.buildings);
+  const town = townsAt(civ);
   const standing = new Set(town.flatMap((t) => t.places));
   for (const act of recent) {
     for (const { place, rebuilt } of lostPlaces(act, acts)) {
