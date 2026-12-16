@@ -1453,6 +1453,23 @@ export const CONFIG = {
       mud: 0x5a4a38, // 水に流された跡の泥
       wreck: 0x7a6650, // 壊れて残った壁や柱
       snow: 0xf4f7fb, // 屋根に積もる雪
+      // 時代ごとの町（古代の都市・中世・近世・未来）
+      mudBrick: 0xcfa878, // 日干しれんがの壁
+      mudTop: 0xb98f60, // 日干しれんがの家の平らな屋根
+      castle: 0xb8b1a2, // 城の石
+      plaster: 0xeee5d3, // しっくいの壁（近世）
+      timber: 0x6b4a32, // 柱と梁・風車の帽子・帆船の船体
+      clockFace: 0xf6f0de, // 時計の文字盤
+      hands: 0x2a2420, // 時計の針
+      sail: 0xf3ede0, // 帆と風車の羽根
+      rail: 0x3f3b39, // 線路
+      tie: 0x76614d, // 線路の枕木
+      train: [0x2c3036, 0x7b3b2e, 0x3c5a7a], // 汽車（機関車・客車・現代からの電車）
+      dome: 0xb8e4f0, // ガラスのドーム（未来）
+      domeRim: 0xdfe6ea, // ドームの土台
+      pad: 0x8d939a, // 宇宙港の発射台
+      rocket: 0xf1f3f5, // ロケット
+      rocketTip: 0xd8473a, // ロケットの先と翼
       // 神殿
       shrine: 0xc4533a, // 祠の壁と鳥居（朱色）
       shrineRoof: 0x4a3b33, // 祠の屋根
@@ -1471,13 +1488,15 @@ export const CONFIG = {
       perLog: 2.6,
       base: 12,
       scale: 1.5, // 人の大きさ（見やすいように、建物に比べて大きめに描く）
-      // 服の色（時代ごと）
+      // 服の色（時代ごと: 先史時代・古代・中世・近世・近代・現代・未来）
       clothes: [
         [0xa0723f, 0x8a5a33, 0xc2955c],
         [0xb89b6a, 0x7d8f5a, 0xa8673f, 0xd8cfb0],
         [0xe6dfcc, 0xb04a3a, 0x3f6aa0, 0xc9a645],
+        [0x2f3f5e, 0x7a2e2e, 0xe8e0cc, 0x4f6b3a],
         [0x4a4f5a, 0x6b4a3a, 0x3d5468, 0x8a8f99],
         [0xe0523f, 0x3f8fd9, 0xf2c14b, 0x5fbf7a, 0xeeeeee],
+        [0xf2f4f7, 0x7fd4e0, 0xb9a6f0, 0x9fe0b0],
       ],
       skin: [0xf1c9a5, 0xd9a273, 0xa86f45, 0x7a4b2d], // 肌の色
     },
@@ -1487,6 +1506,20 @@ export const CONFIG = {
       stepMs: 420, // 歩く一歩の時間
       smokeMs: 5200, // 煙が昇って消えるまでの時間
       beaconMs: 1800, // ビルの上の灯が1回点滅する時間
+    },
+    // 時代の機械（技術を発明すると現れる。動きは現実のミリ秒）
+    machines: {
+      // 風車（水車と風車から。都市の見た目のあいだ）: 都市のまんなかからの距離（都市の広がりを 1 と
+      // する。畑のあいだに立てる）と、羽根が1回転する時間
+      windmill: { ring: 1.65, turnMs: 9000 },
+      // 帆船（全装帆船から。都市の見た目のあいだ）: はじまりの土地の川を行き来する数と、
+      // 川の上の範囲（v）と、その範囲を1往復する時間
+      ships: { count: 3, span: [-0.3, 1.3], tripMs: [150000, 240000] },
+      // 汽車（鉄道から）: 道の長さ 1,000 点を行って戻る時間と、機関車につなぐ車両の数
+      trains: { tripMs: 70000, cars: 3 },
+      // 宇宙港（未来）: 都市のまんなかからの距離と、ロケットが打ち上がる間隔と、昇っていく時間
+      spaceport: { ring: 2.1, launchMs: 40000, flightMs: 7000 },
+      clockMinMs: 2000, // 時計の針は、1周がこれより短いと描かない
     },
   },
 };

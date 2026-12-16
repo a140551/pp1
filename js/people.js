@@ -32,17 +32,17 @@ function drawPerson(g, view, cloth, skin) {
   g.circle(0, -u * 0.235, u * 0.04).fill(skin);
 }
 
-// 大地の見た目 era の人を作って、container に置く。戻り値は人の一覧。
-// groups は都市ごとの { site（都市）, count（人数）, town（町の並びの番号）, home（はじまりの土地の
+// 大地の見た目 era の人を作って、container に置く。服の色は時代 age（時代の番号）で決める。
+// 戻り値は人の一覧。groups は都市ごとの { site（都市）, count（人数）, town（町の並びの番号）, home（はじまりの土地の
 // 都市か） }。人は都市のまわりを行き来する。焚き火と小屋のころは焚き火のそばにも集まり、
 // 道ができると、はじまりの土地の道を行き来する人も出る（橋のある道は使わない）
-export function makePeople(container, view, era, groups) {
+export function makePeople(container, view, era, groups, age = era) {
   const people = [];
   const roads =
     era >= CITY ? ROADS.filter((road) => road.bridges.length === 0) : [];
   const { clothes, skin } = WORLD.people;
   const { walkMs } = WORLD.motion;
-  const colors = clothes[Math.min(era, clothes.length - 1)];
+  const colors = clothes[Math.min(age, clothes.length - 1)];
   let n = 0;
   for (const { site, count, town, home } of groups) {
     for (let k = 0; k < count; k++, n++) {

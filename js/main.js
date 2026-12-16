@@ -125,6 +125,7 @@ async function main() {
     world.update({
       nowMs,
       year: worldYear,
+      rate,
       season,
       sun,
       civ,

@@ -325,10 +325,51 @@ function drawRoad({ g, view, look, era }, road, from, to) {
   ]).fill(roadColor(look, era));
 }
 
+// 線路の一部（道の上の位置 from〜to）: 道のまんなかに、枕木と2本のレールを重ねる
+function drawRails({ g, view }, road, from, to) {
+  const a = view.toWorld(...roadPoint(road, from));
+  const b = view.toWorld(...roadPoint(road, to));
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  if (length < 1) return;
+  const half = view.unit * WORLD.roadWidth;
+  const ux = (b.x - a.x) / length;
+  const uy = (b.y - a.y) / length;
+  const nx = -uy;
+  const ny = ux;
+  const { rail, tie } = WORLD.palette;
+  const step = half * 0.9;
+  for (let d = step / 2; d < length; d += step) {
+    const cx = a.x + ux * d;
+    const cy = a.y + uy * d;
+    g.moveTo(cx - nx * half * 0.75, cy - ny * half * 0.75).lineTo(
+      cx + nx * half * 0.75,
+      cy + ny * half * 0.75,
+    );
+  }
+  g.stroke({ width: Math.max(1, half * 0.28), color: tie });
+  for (const side of [-0.42, 0.42]) {
+    g.moveTo(a.x + nx * half * side, a.y + ny * half * side).lineTo(
+      b.x + nx * half * side,
+      b.y + ny * half * side,
+    );
+  }
+  g.stroke({ width: Math.max(1, half * 0.14), color: rail });
+}
+
 // 畑と道をすべて描き直す。town は都市ごとの建物の区画と畑（map.js の townsAt）、
 // wet は畑を潤している雨、rich は畑の実りを増やしている洪水（interventions.js の actsWithin）、
-// roads は今ある道（map.js の roadsAt）
-export function drawFarmsAndRoads(g, view, look, era, town, wet, rich, roads) {
+// roads は今ある道（map.js の roadsAt）、rail は道に線路を重ねるか（鉄道を発明したか）
+export function drawFarmsAndRoads(
+  g,
+  view,
+  look,
+  era,
+  town,
+  wet,
+  rich,
+  roads,
+  rail = false,
+) {
   const scene = { g, view, look, era, wet, rich };
   g.clear();
   if (era >= FARMING) {
@@ -345,6 +386,16 @@ export function drawFarmsAndRoads(g, view, look, era, town, wet, rich, roads) {
         from = bridge.to;
       }
       drawRoad(scene, road, from, 1);
+    }
+  }
+  if (rail) {
+    for (const road of roads) {
+      let from = 0;
+      for (const bridge of road.bridges) {
+        drawRails(scene, road, from, bridge.from);
+        from = bridge.to;
+      }
+      drawRails(scene, road, from, 1);
     }
   }
 }
