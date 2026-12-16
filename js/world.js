@@ -1,9 +1,11 @@
 // 世界の見た目の組み立て: 海と大陸（continent.js）・地面・山・森・川・畑・道（land.js）・
 // 建物（buildings.js）・神殿（temples.js）・人（people.js）を重ねて、世界（scene）に置く。
 // 世界はカメラ（camera.js）で拡大・縮小して動かす。見せる広さ（段階）は時代で広がる。
-// 季節（世界年の暦）で色が変わり、大地の見た目と建物の数と人口（文明のようす）で町が変わる。
-// 地形は乱数の種から作る（planet.js）。炎・煙・灯・神殿の光・人の歩き・川のきらめきは、
-// 現実の時刻から位置や明るさを計算する（フレーム数は数えない）。
+// 季節（世界年の暦）で色が変わり、大地の見た目と時代と建物の数と人口（文明のようす）で町が変わる。
+// 発明した技術で、風車・帆船・線路と汽車・宇宙港（machines.js）が現れる。
+// 地形は乱数の種から作る（planet.js）。炎・煙・灯・神殿の光・人の歩き・川のきらめき・風車の羽根・
+// 帆船・汽車・ロケットは、現実の時刻から位置や明るさを計算する（フレーム数は数えない）。
+// 時計の針は、世界の暦の時刻を指す。
 // 町は都市ごとに作り、変わった都市だけを作り直す。画面に見えていない都市は隠し、
 // 遠くから見るときは、人と煙を出さない。
 // 近代からは地球全体を見せる: ほかの大陸・氷・昼と夜・航路（earth.js）を世界に足し、
@@ -39,6 +41,18 @@ import { createSpace } from "./space.js";
 import { cosmosAt, makeCosmos, wholeOf } from "./cosmos.js";
 import { sunPoint } from "./earth.js";
 import { makePeople, movePeople, peopleCount } from "./people.js";
+import {
+  drawRocket,
+  drawSails,
+  drawShip,
+  drawSpaceport,
+  drawTrain,
+  drawWindmill,
+  shipAt,
+  spotNear,
+  trainAt,
+} from "./machines.js";
+import { handsAt } from "./clock.js";
 import { actsWithin, recentActs } from "./interventions.js";
 import { drawEffects } from "./effects.js";
 import {
@@ -47,11 +61,13 @@ import {
   drawBridge,
   drawBuilding,
   drawCampfire,
+  drawClockHands,
   drawFlames,
   drawGate,
   drawRuin,
   drawSmoke,
   drawWall,
+  hash,
 } from "./buildings.js";
 import { drawAltar, drawTemple, templeGlow } from "./temples.js";
 import { moodOf } from "./faith.js";
@@ -66,6 +82,11 @@ const SPACE = WORLD.space;
 const HUNTING = 0; // 焚き火と小屋
 const CITY = 2; // 城壁・大きな建物・道
 const INDUSTRY = 3; // 工場（神殿は大聖堂になる）
+const MODERN = 4; // ビル
+
+// 時代の番号（config の eras の順）
+const FUTURE = 6; // 未来（宇宙港）
+const MACHINES = WORLD.machines;
 
 // 木と山を描く入れ物の名前（下から順）: 影と幹・針葉樹と山・針葉樹の雪・広葉樹の葉・花・広葉樹の雪
 const NATURE_LAYERS = [
@@ -272,6 +293,13 @@ export function createWorld(app, terrain) {
   let snow = 0; // 建物と城壁に積もる雪（look の雪を 4 段階にまとめたもの）
   let painted = null; // 掛けている季節の色（大地・木の葉・川）
   let era = HUNTING; // 今の大地の見た目
+  let age = 0; // 今の時代の番号
+  // 発明した技術で決まる町のようす: { mill（風車）, clock（時計）, ships（帆船）, rail（線路と汽車）,
+  // port（宇宙港） }。styleKey はその目印（変わったら、町と畑と道を作り直す）
+  let style = {};
+  let styleKey = "";
+  let roadsNow = []; // 今ある道（map.js の roadsAt）
+  let traffic = null; // 帆船と汽車 { key, ships: [{ g, k }], trains: [{ g, road, i }] }
   let stage = 0; // 今の見せる広さ（config の stages の番号）
   let natureDrawn = false; // はじまりの土地の木と山を描いたか
   let homeCount = 1; // 町のうち、はじまりの土地の都市の数（町の並びの先頭にある）
@@ -372,6 +400,9 @@ export function createWorld(app, terrain) {
       beacons: [], // ビルの上の赤い灯
       glows: [], // 神殿の光
       altars: [], // 恐れの祭壇の炎
+      clocks: [], // 時計の針
+      sails: [], // 風車の羽根
+      rockets: [], // 宇宙港のロケット
     };
   }
 
@@ -506,6 +537,7 @@ export function createWorld(app, terrain) {
     const homeTown = i < homeCount;
     return [
       era,
+      styleKey,
       snow,
       part.places.length,
       part.extra.toFixed(3),
@@ -524,6 +556,8 @@ export function createWorld(app, terrain) {
     const homeTown = i < homeCount;
     if (era === HUNTING) addCampfire(site);
     if (era === CITY) addWalls(site);
+    if (style.mill) addMachine(site, i, "windmill");
+    if (style.port && i === 0) addMachine(site, i, "spaceport");
     if (fear && homeTown) addAltar(site);
     // 神殿が焼けたり壊れたりしているあいだは、ほかの建物と同じ跡を描く
     const temple = homeTown && temples.includes(i) ? templePlace(site) : null;
@@ -538,8 +572,13 @@ export function createWorld(app, terrain) {
         drawRuin(addFixture(y), { era, x, y, s, seed, cause, snow });
         return;
       }
-      const building = { era, index, x, y, s, seed, r, extra };
-      const moving = drawBuilding(addFixture(y), { ...building, snow });
+      const building = { era, age, clock: style.clock, index, x, y, s, seed };
+      const moving = drawBuilding(addFixture(y), {
+        ...building,
+        r,
+        extra,
+        snow,
+      });
       if (moving.smoke) {
         const g = addFixture(y + 0.01);
         piece.smokes.push({ g, ...moving.smoke, s, seed });
@@ -549,8 +588,90 @@ export function createWorld(app, terrain) {
         drawBeacon(g, { ...moving.beacon, s });
         piece.beacons.push({ g, seed });
       }
+      if (moving.clock) {
+        piece.clocks.push({ g: addFixture(y + 0.01), ...moving.clock });
+      }
     });
     return piece;
+  }
+
+  // 都市 site（町の i 番目）のそばの畑のあいだに、風車か宇宙港を置く（kind は config の machines の名前）。
+  // 動く部分（風車の羽根・ロケット）は、毎フレーム描き直す
+  function addMachine(site, i, kind) {
+    const s = buildingSize();
+    const seed = hash(i + 1, kind.length);
+    const spot = spotNear(site, roadsNow, MACHINES[kind].ring, seed, s * 0.7);
+    if (!spot) return;
+    const { x, y } = view.toWorld(spot.u, spot.v);
+    if (kind === "windmill") {
+      const { sails } = drawWindmill(addFixture(y), { x, y, s, snow });
+      current.sails.push({ g: addFixture(y + 0.01), ...sails, seed });
+    } else {
+      const { rocket } = drawSpaceport(addFixture(y), { x, y, s, snow });
+      current.rockets.push({ g: addFixture(y + 0.01), ...rocket, s, seed });
+    }
+  }
+
+  // 帆船と汽車を、町のようすか道が変わったときだけ作り直す
+  function buildTraffic() {
+    const key = `${styleKey} ${roadsNow.length}`;
+    if (traffic?.key === key) return;
+    if (traffic) {
+      for (const item of [...traffic.ships, ...traffic.trains])
+        item.g.destroy();
+    }
+    traffic = { key, ships: [], trains: [] };
+    const add = () => things.addChild(new PIXI.Graphics());
+    if (style.ships) {
+      for (let k = 0; k < MACHINES.ships.count; k++) {
+        traffic.ships.push({ g: add(), k });
+      }
+    }
+    if (style.rail) {
+      roadsNow.forEach((road, i) => traffic.trains.push({ g: add(), road, i }));
+    }
+  }
+
+  // 帆船と汽車を、現実の時刻 nowMs の場所に描き直す。近くから見ているときだけ描き、
+  // rect（画面に見えている範囲。世界の座標）の外のものは描かない
+  function moveTraffic(nowMs, rect) {
+    const s = buildingSize();
+    const inside = (p) =>
+      p.x > rect.x - s * 2 &&
+      p.x < rect.x + rect.width + s * 2 &&
+      p.y > rect.y - s * 2 &&
+      p.y < rect.y + rect.height + s * 2;
+    for (const ship of traffic.ships) {
+      ship.g.clear();
+      const at = live ? shipAt(ship.k, nowMs) : null;
+      const p = at ? view.toWorld(at.u, at.v) : null;
+      ship.g.visible = Boolean(p && inside(p));
+      if (!ship.g.visible) continue;
+      ship.g.zIndex = p.y;
+      drawShip(ship.g, { ...p, s, back: at.back });
+    }
+    for (const train of traffic.trains) {
+      const { road, i, g } = train;
+      g.clear();
+      const cars = live ? trainAt(road, i, nowMs).cars : [];
+      const points = cars.map((car) => view.toWorld(car.u, car.v));
+      g.visible = points.some(inside);
+      if (!g.visible) continue;
+      // 足もとがいちばん手前の車両の高さで重ねる。橋の上では、橋より手前に描く
+      let z = Math.max(...points.map((p) => p.y));
+      for (const bridge of road.bridges) {
+        if (!cars.some((car) => car.t >= bridge.from && car.t <= bridge.to)) {
+          continue;
+        }
+        const a = view.toWorld(...roadPoint(road, bridge.from));
+        const b = view.toWorld(...roadPoint(road, bridge.to));
+        z = Math.max(z, (a.y + b.y) / 2 + 0.02);
+      }
+      g.zIndex = z;
+      const a = view.toWorld(...road.a);
+      const b = view.toWorld(...road.b);
+      drawTrain(g, { points, a, b, s, modern: era >= MODERN });
+    }
   }
 
   // 都市の部品を見せるか隠すか（煙は、近くから見ているときだけ）
@@ -575,11 +696,11 @@ export function createWorld(app, terrain) {
           ? counts[i]
           : Math.min(many, Math.max(few, Math.round(part.places.length / 4))),
     }));
-    const key = `${era} ${groups.map((g) => g.count).join(",")}`;
+    const key = `${era} ${age} ${groups.map((g) => g.count).join(",")}`;
     if (key === crowdKey) return false;
     crowdKey = key;
     for (const person of people) person.g.destroy();
-    people = makePeople(things, view, era, groups);
+    people = makePeople(things, view, era, groups, age);
     return true;
   }
 
@@ -767,15 +888,26 @@ export function createWorld(app, terrain) {
     nature.frost.visible = now.snow > 0.02;
   }
 
-  // 動くもの（川のきらめき・炎・煙・赤い灯・神殿の光・祭壇の炎・人・介入の演出）を、
-  // 現実の時刻 nowMs に合わせる。見えていない都市のものは動かさず、遠くから見るときは、
-  // 煙と人も動かさない。rect は画面に見えている範囲（世界の座標）
-  function animate(nowMs, acts, rect) {
+  // 動くもの（川のきらめき・炎・煙・赤い灯・神殿の光・祭壇の炎・風車の羽根・ロケット・帆船・汽車・
+  // 人・介入の演出）を、現実の時刻 nowMs に合わせる。時計の針は、世界年 year の暦の時刻を指す
+  // （倍率 rate で速すぎて見えない針は描かない）。見えていない都市のものは動かさず、遠くから見るときは、
+  // 煙と帆船と汽車と人も動かさない。rect は画面に見えている範囲（世界の座標）
+  function animate({ nowMs, acts, rect, year, rate }) {
     drawShimmer(shimmer, view, look, nowMs, rect);
     drawEffects(effects, view, recentActs(acts, nowMs), nowMs, ruins);
     const glowAlpha = templeGlow(nowMs, reputation);
+    const hands = handsAt(year, rate);
     for (const piece of pieces) {
       if (!piece.shown) continue;
+      for (const clock of piece.clocks) {
+        drawClockHands(clock.g.clear(), clock, hands);
+      }
+      for (const sail of piece.sails) {
+        drawSails(sail.g.clear(), sail, nowMs, sail.seed);
+      }
+      for (const rocket of piece.rockets) {
+        drawRocket(rocket.g.clear(), rocket, nowMs, rocket.seed);
+      }
       if (piece.fire) drawFlames(piece.fire.g.clear(), piece.fire, nowMs);
       for (const altar of piece.altars) {
         const colors = WORLD.palette.fearFire;
@@ -790,6 +922,7 @@ export function createWorld(app, terrain) {
         drawSmoke(smoke.g.clear(), smoke, nowMs, smoke.seed);
       }
     }
+    if (traffic) moveTraffic(nowMs, rect);
     if (live) {
       const walking = people.filter((person) => pieces[person.town]?.shown);
       movePeople(walking, view, nowMs);
@@ -806,10 +939,11 @@ export function createWorld(app, terrain) {
   // 季節が速すぎて見えないときは null）、acts は介入（interventions.js の allActs）、
   // lost は焼けたり壊れたりした建物（interventions.js の ruinsAt）、faith は神のようす
   // （faith.js の faithAt）、templeTimes は都市ごとの神殿が建った時点（faith.js の templeTimes）、
-  // sun は太陽（clock.js の sunAt。昼と夜が速すぎて見えないときは null）
+  // sun は太陽（clock.js の sunAt。昼と夜が速すぎて見えないときは null）、rate は今の倍率
   function update({
     nowMs,
     year,
+    rate,
     season,
     sun,
     civ,
@@ -837,8 +971,20 @@ export function createWorld(app, terrain) {
     natureDrawn = true;
     era = civ.look;
     homeCount = sitesInLook(era).length;
+    // 時代と、発明した技術で決まる町のようす
+    age = civ.current.era;
+    const has = new Set(civ.inventions.map((invention) => invention.tech.id));
+    style = {
+      mill: era === CITY && has.has("mill"),
+      clock: has.has("clock"),
+      ships: era === CITY && has.has("sailing"),
+      rail: has.has("railway"),
+      port: age >= FUTURE,
+    };
+    styleKey = `${age} ${Object.values(style).map(Number).join("")}`;
     const towns = townsAt(civ);
     const roads = roadsAt(civ);
+    roadsNow = roads;
     // 畑と道と橋
     const { rain, flood } = CONFIG.interventions.types;
     const wet = actsWithin(acts, "rain", year, rain.wet);
@@ -846,10 +992,20 @@ export function createWorld(app, terrain) {
     const rich = actsWithin(acts, "flood", year, years, after);
     const fieldKey = [...wet, ...rich].map((a) => a.type + a.t).join(",");
     const count = `${cityCount(civ)},${overseasCount(civ)}`;
-    const key = `${step} ${era} ${civ.buildings} ${count} ${fieldKey}`;
+    const key = `${step} ${era} ${civ.buildings} ${count} ${fieldKey} ${style.rail}`;
     if (key !== landKey) {
       landKey = key;
-      drawFarmsAndRoads(land, view, look, era, towns, wet, rich, roads);
+      drawFarmsAndRoads(
+        land,
+        view,
+        look,
+        era,
+        towns,
+        wet,
+        rich,
+        roads,
+        style.rail,
+      );
       buildBridges(roads);
     }
     // 町: 神殿が建っている都市は、もう建っていて、今も人が住んでいる所
@@ -872,6 +1028,7 @@ export function createWorld(app, terrain) {
       rebuilt = true;
     }
     if (buildPeople(civ, towns)) rebuilt = true;
+    buildTraffic();
     // 近づき具合と、見えている都市
     const rect = viewRect();
     const scale = scene.scale.x;
@@ -891,7 +1048,7 @@ export function createWorld(app, terrain) {
       }
     }
     updateEarth({ nowMs, year, sun, civ, towns, rect, scale, detail });
-    if (scene.visible) animate(nowMs, acts, rect);
+    if (scene.visible) animate({ nowMs, acts, rect, year, rate });
   }
 
   // 画面の位置 (x, y) を、地図の座標 { u, v } に直す（今見せてよい範囲の外なら null）。

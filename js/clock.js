@@ -132,6 +132,20 @@ export function dayShown(rate) {
   return MS_PER_DAY / rate >= CONFIG.dayMinMs;
 }
 
+// 世界年 worldYear の時計の針の向き（ラジアン。12時の向きから右回り）: { hour（短針）, minute（長針） }。
+// 倍率 rate で、1周が現実の config の clockMinMs より短く回る針は、速すぎて見えないので null
+export function handsAt(worldYear, rate) {
+  const { hour, minute, second } = calendarOf(worldYear);
+  const minutes = minute + second / 60;
+  const hours = (hour % 12) + minutes / 60;
+  const least = CONFIG.world.machines.clockMinMs;
+  const turn = (periodMs) => periodMs / rate >= least;
+  return {
+    hour: turn(12 * MS_PER_HOUR) ? (2 * Math.PI * hours) / 12 : null,
+    minute: turn(MS_PER_HOUR) ? (2 * Math.PI * minutes) / 60 : null,
+  };
+}
+
 // 世界年 worldYear の太陽: { day（1日の進み具合 0〜1。0 が 0:00、0.5 が 12:00。
 // はじまりの土地の時刻）, declination（太陽が真上に来る緯度。ラジアン。北の夏至で +23.4°） }。
 // season が false なら（季節が速すぎて見えないとき）、太陽を春分・秋分の高さにする
