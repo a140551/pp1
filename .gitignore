@@ -6,3 +6,5 @@ Thumbs.db
 # 道具が作るもの（ビルドを使う構成のとき）
 node_modules/
 dist/
+# 参考に集めた画像（提出物に入れない）
+samp/

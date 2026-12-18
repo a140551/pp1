@@ -12,7 +12,7 @@ const P = CONFIG.world.palette;
 const FAITH = CONFIG.faith;
 const TEMPLE = FAITH.temple;
 
-// 時代の番号（spec の表の順）
+// 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const CITY = 2;
 const INDUSTRY = 3;
 
@@ -138,7 +138,7 @@ function shrine(g, glow, { x, y, s, snow }) {
   };
 }
 
-// 石の神殿（都市と文字の時代）: 3段に積んだ石の台と、正面の階段と、てっぺんの小さな社。
+// 石の神殿（都市の見た目）: 3段に積んだ石の台と、正面の階段と、てっぺんの小さな社。
 // 社の戸口から光がもれる
 function steppedTemple(g, glow, { x, y, s, snow }) {
   const stone = P.sandstone;
@@ -377,7 +377,7 @@ function abandon(g, { x, y, s, seed }, door, face) {
 }
 
 // 時代に合わせて神殿を1つ描く（g に神殿、glow に光）。b は { era, x, y, s, seed, snow, abandoned }。
-// 狩りと農耕の時代は祠、都市と文字の時代は石の神殿、工業の時代からは大聖堂。
+// 焚き火と小屋・村の見た目は祠、都市の見た目は石の神殿、工業の見た目からは大聖堂。
 // abandoned が true なら、使われなくなった見た目にする
 export function drawTemple(g, glow, b) {
   let shape = shrine;

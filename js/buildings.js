@@ -1,5 +1,6 @@
-// 建物の形: 時代ごとの建物（小屋・家・大きな建物・工場・れんがの家・ビル）と、
-// 城壁・橋・焚き火を描く。炎・煙・ビルの上の灯は、現実の時刻から毎フレーム描く。
+// 建物の形: 時代ごとの建物（小屋・家・日干しれんがの家と段のある神殿・石の家と城・しっくいの家と
+// 市庁舎と時計・工場・れんがの家・ビル・ガラスのドーム）と、城壁・橋・焚き火を描く。
+// 炎・煙・ビルの上の灯・時計の針は、毎フレーム描く（炎・煙・灯は現実の時刻、針は世界の暦の時刻から）。
 // 位置 (x, y) は足もと（画面の座標）、s は大きさの基準（奥ほど小さい）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
@@ -7,11 +8,16 @@ import { mixColor } from "./draw.js";
 const P = CONFIG.world.palette;
 const MOTION = CONFIG.world.motion;
 
-// 時代の番号（spec の表の順）
+// 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const HUNTING = 0;
 const FARMING = 1;
 const CITY = 2;
 const INDUSTRY = 3;
+
+// 時代の番号（config の eras の順）
+const ANCIENT = 1; // 古代
+const MEDIEVAL = 2; // 中世
+const FUTURE = 6; // 未来
 
 // 奥へ向かう向き（右上）。横の面と屋根は、奥行きの長さだけこの向きにのばす
 export const SIDE_X = 0.75;
@@ -132,8 +138,8 @@ function hut(g, { x, y, s, seed, snow }) {
   snowOn(g, dome(s * 0.3, s * 0.5, Math.PI * 0.22, Math.PI * 0.78), snow);
 }
 
-// 切妻の家: 正面に三角の壁があり、右奥へ屋根と横の壁がのびる
-function gableHouse(g, b, { w, d, h, roofH, wall, roof }) {
+// 切妻の家: 正面に三角の壁があり、右奥へ屋根と横の壁がのびる。timber なら正面に柱と梁を見せる
+function gableHouse(g, b, { w, d, h, roofH, wall, roof, timber = false }) {
   const { x, y, s, snow } = b;
   const sx = d * SIDE_X;
   const sy = d * SIDE_Y;
@@ -166,6 +172,21 @@ function gableHouse(g, b, { w, d, h, roofH, wall, roof }) {
   g.poly(rightRoof).fill(roof);
   snowOn(g, rightRoof, snow);
   g.poly([x0, y, x0 + w, y, x0 + w, y - h, ax, ay, x0, y - h]).fill(wall);
+  if (timber) {
+    g.moveTo(x0, y)
+      .lineTo(x0, y - h)
+      .moveTo(x0 + w, y)
+      .lineTo(x0 + w, y - h)
+      .moveTo(x0, y - h * 0.5)
+      .lineTo(x0 + w, y - h * 0.5)
+      .moveTo(x0, y - h)
+      .lineTo(x0 + w, y - h)
+      .moveTo(x0, y - h * 0.5)
+      .lineTo(x0 + w * 0.3, y - h)
+      .moveTo(x0 + w, y - h * 0.5)
+      .lineTo(x0 + w * 0.7, y - h)
+      .stroke({ width: Math.max(1, s * 0.035), color: P.timber });
+  }
   g.moveTo(x0 - w * 0.05, y - h + roofH * 0.1)
     .lineTo(ax, ay)
     .lineTo(x0 + w + w * 0.05, y - h + roofH * 0.1)
@@ -180,56 +201,288 @@ function gableHouse(g, b, { w, d, h, roofH, wall, roof }) {
   g.rect(wx - s * 0.05, y + sy * 0.5 - h * 0.7, s * 0.1, s * 0.1).fill(P.light);
 }
 
-// 都市と文字の時代のまんなかの大きな建物: 段の上に柱が並び、三角の屋根がのる
-function hall(g, { x, y, s, snow }) {
-  const sx = s * 0.6;
-  const sy = s * -0.34;
-  const side = [x + s * 0.7, y - s * 0.2, x + s * 0.7 + sx, y - s * 0.2 + sy];
-  g.poly([
-    ...side,
-    x + s * 0.7 + sx,
-    y - s * 0.86 + sy,
-    x + s * 0.7,
-    y - s * 0.86,
-  ]).fill(darker(P.stone, 0.3));
-  const roofSide = [
-    x,
-    y - s * 1.18,
-    x + sx,
-    y - s * 1.18 + sy,
-    x + s * 0.76 + sx,
-    y - s * 0.86 + sy,
-    x + s * 0.76,
-    y - s * 0.86,
-  ];
-  g.poly(roofSide).fill(darker(P.tile, 0.12));
-  snowOn(g, roofSide, snow);
-  g.rect(x - s * 0.8, y - s * 0.1, s * 1.6, s * 0.1).fill(
-    darker(P.stone, 0.25),
-  );
-  g.rect(x - s * 0.7, y - s * 0.2, s * 1.4, s * 0.1).fill(
-    darker(P.stone, 0.12),
-  );
-  g.rect(x - s * 0.62, y - s * 0.74, s * 1.24, s * 0.54).fill(
-    darker(P.stone, 0.5),
-  );
-  for (let i = 0; i < 6; i++) {
-    const cx = x - s * 0.56 + (i * s * 1.12) / 5;
-    g.rect(cx - s * 0.055, y - s * 0.74, s * 0.11, s * 0.54).fill(P.stone);
+// 古代の都市の日干しれんがの家: 平らな屋根の箱。屋根のふちを少し立ち上げ、ところどころ屋上に小部屋をのせる
+function mudHouse(g, b) {
+  const { x, y, s, seed, snow } = b;
+  const w = s * (0.46 + 0.14 * seed);
+  const d = s * (0.4 + 0.15 * seed);
+  const h = s * (0.26 + 0.08 * hash(seed * 31));
+  const x0 = x - (w + d * SIDE_X) / 2;
+  const wall = mixColor(P.mudBrick, P.mudTop, 0.3 * hash(seed * 7));
+  const look = { front: wall, side: darker(wall, 0.22), top: P.mudTop, snow };
+  box(g, { x0, y, w, d, h, ...look });
+  g.rect(x0, y - h - s * 0.03, w, s * 0.03).fill(lighter(wall, 0.08));
+  if (seed > 0.55) {
+    // 屋上の小部屋（屋根の奥のほうに立てる）
+    box(g, {
+      x0: x0 + d * 0.35 * SIDE_X + w * 0.08,
+      y: y - h + d * 0.35 * SIDE_Y,
+      w: w * 0.42,
+      d: d * 0.5,
+      h: s * 0.16,
+      ...look,
+    });
   }
-  g.rect(x - s * 0.7, y - s * 0.86, s * 1.4, s * 0.12).fill(
-    lighter(P.stone, 0.1),
+  g.rect(x0 + w * 0.3, y - s * 0.17, s * 0.1, s * 0.17).fill(P.door);
+  g.rect(x0 + w * 0.66, y - h * 0.72, s * 0.07, s * 0.06).fill(P.door);
+}
+
+// 古代の都市のまんなかの、段のある神殿: 日干しれんがの台を3段重ね、正面のまんなかに階段、
+// いちばん上に小さな祠をのせる
+function ziggurat(g, b) {
+  const { x, y, s, snow } = b;
+  const inset = 0.16; // 1段ごとに、前後左右をこの割合だけ狭める
+  const h = s * 0.24;
+  let w = s * 1.5;
+  let d = s * 0.95;
+  let x0 = x - (w + d * SIDE_X) / 2;
+  let foot = y;
+  for (let k = 0; k < 3; k++) {
+    const color = lighter(P.mudBrick, 0.05 * k);
+    box(g, {
+      x0,
+      y: foot,
+      w,
+      d,
+      h,
+      front: color,
+      side: darker(color, 0.25),
+      top: P.mudTop,
+      snow,
+    });
+    // 正面の階段
+    const cx = x0 + w / 2;
+    g.rect(cx - s * 0.1, foot - h, s * 0.2, h).fill(lighter(color, 0.18));
+    for (let j = 1; j < 4; j++) {
+      g.moveTo(cx - s * 0.1, foot - (h * j) / 4)
+        .lineTo(cx + s * 0.1, foot - (h * j) / 4)
+        .stroke({ width: Math.max(1, s * 0.02), color: darker(color, 0.15) });
+    }
+    x0 += w * inset + d * inset * SIDE_X;
+    foot += -h + d * inset * SIDE_Y;
+    w *= 1 - 2 * inset;
+    d *= 1 - 2 * inset;
+  }
+  // いちばん上の祠（青い焼きれんがの帯）
+  const sw = s * 0.34;
+  const sd = s * 0.24;
+  const sx0 = x0 + (w - sw) / 2 + (d - sd) * 0.5 * SIDE_X;
+  const sy = foot + (d - sd) * 0.5 * SIDE_Y;
+  box(g, {
+    x0: sx0,
+    y: sy,
+    w: sw,
+    d: sd,
+    h: s * 0.22,
+    front: lighter(P.mudBrick, 0.2),
+    side: P.mudBrick,
+    top: P.mudTop,
+    snow,
+  });
+  g.rect(sx0, sy - s * 0.2, sw, s * 0.04).fill(0x3f6f9f);
+  g.rect(sx0 + sw * 0.38, sy - s * 0.13, sw * 0.24, s * 0.13).fill(P.door);
+}
+
+// 城壁の上の凹凸（胸壁）: 幅 w の上のふち（左端 x0、高さ top）に、小さな石を並べる
+function battlements(g, x0, top, w, s, color) {
+  const n = Math.max(3, Math.round(w / (s * 0.12)) | 1);
+  const step = w / n;
+  for (let k = 0; k < n; k += 2) {
+    g.rect(x0 + k * step, top - s * 0.07, step, s * 0.07).fill(color);
+  }
+}
+
+// 丸い塔（足もと x・y、半径 r、高さ h）と、とがった屋根
+function turret(g, { x, y, r, h, stone, roof, snow }) {
+  g.rect(x - r, y - h, r * 2, h).fill(stone);
+  g.rect(x + r * 0.2, y - h, r * 0.8, h).fill(darker(stone, 0.22));
+  g.ellipse(x, y, r, r * 0.35).fill(darker(stone, 0.22));
+  g.rect(x - r * 0.15, y - h * 0.62, r * 0.3, r * 0.7).fill(P.door);
+  const cone = [x - r * 1.18, y - h, x, y - h - r * 2.4, x + r * 1.18, y - h];
+  g.poly(cone).fill(roof);
+  g.poly([x, y - h - r * 2.4, x + r * 1.18, y - h, x + r * 0.2, y - h]).fill(
+    darker(roof, 0.2),
   );
-  const roof = [
-    x - s * 0.76,
-    y - s * 0.86,
-    x + s * 0.76,
-    y - s * 0.86,
-    x,
-    y - s * 1.18,
-  ];
-  g.poly(roof).fill(P.tile);
-  snowOn(g, roof, snow);
+  snowOn(
+    g,
+    [
+      x - r * 0.5,
+      y - h - r * 1.4,
+      x,
+      y - h - r * 2.4,
+      x + r * 0.5,
+      y - h - r * 1.4,
+    ],
+    snow,
+  );
+}
+
+// 中世の都市のまんなかの城: 四角い天守と、前の左右の丸い塔。上のふちに胸壁、左の塔に旗
+function castle(g, b) {
+  const { x, y, s, snow } = b;
+  const stone = P.castle;
+  const w = s * 0.78;
+  const d = s * 0.62;
+  const h = s * 0.95;
+  const x0 = x - (w + d * SIDE_X) / 2;
+  box(g, {
+    x0,
+    y,
+    w,
+    d,
+    h,
+    front: stone,
+    side: darker(stone, 0.25),
+    top: darker(stone, 0.12),
+    snow,
+  });
+  battlements(g, x0, y - h, w, s, stone);
+  for (const f of [0.28, 0.72]) {
+    g.rect(x0 + w * f - s * 0.03, y - h * 0.72, s * 0.06, s * 0.15).fill(
+      P.door,
+    );
+  }
+  g.rect(x0 + w * 0.4, y - s * 0.26, w * 0.2, s * 0.26).fill(P.door);
+  const look = { r: s * 0.15, h: h * 0.85, stone, roof: P.slate, snow };
+  turret(g, { ...look, x: x0 + s * 0.02, y: y + s * 0.02 });
+  turret(g, { ...look, x: x0 + w - s * 0.02, y: y + s * 0.02 });
+  // 旗
+  const top = y + s * 0.02 - h * 0.85 - s * 0.15 * 2.4;
+  g.moveTo(x0 + s * 0.02, top)
+    .lineTo(x0 + s * 0.02, top - s * 0.3)
+    .stroke({ width: Math.max(1, s * 0.025), color: P.timber });
+  g.poly([
+    x0 + s * 0.02,
+    top - s * 0.3,
+    x0 + s * 0.24,
+    top - s * 0.24,
+    x0 + s * 0.02,
+    top - s * 0.18,
+  ]).fill(0xb03a35);
+}
+
+// 近世の都市のまんなかの市庁舎: しっくいの壁と瓦の屋根の大きな建物と、正面のまんなかに立つ塔。
+// 機械式時計を発明していたら（clock）、塔に時計の文字盤を付ける。戻り値は { clock: 針の位置 }
+function townHall(g, b) {
+  const { x, y, s, snow, clock } = b;
+  gableHouse(g, b, {
+    w: s * 1.2,
+    d: s * 0.62,
+    h: s * 0.5,
+    roofH: s * 0.32,
+    wall: P.plaster,
+    roof: P.tile,
+    timber: true,
+  });
+  // 塔（建物の前に立つ）
+  const tw = s * 0.32;
+  const td = s * 0.3;
+  const th = s * 1.4;
+  const tx0 = x - (tw + td * SIDE_X) / 2;
+  const ty = y + s * 0.04;
+  box(g, {
+    x0: tx0,
+    y: ty,
+    w: tw,
+    d: td,
+    h: th,
+    front: lighter(P.plaster, 0.05),
+    side: darker(P.plaster, 0.2),
+    top: P.tile,
+    snow,
+  });
+  const sx = td * SIDE_X;
+  const sy = td * SIDE_Y;
+  const apex = { x: tx0 + (tw + sx) / 2, y: ty - th + sy / 2 - s * 0.5 };
+  const front = [tx0, ty - th, tx0 + tw, ty - th, apex.x, apex.y];
+  const side = [tx0 + tw, ty - th, tx0 + tw + sx, ty - th + sy, apex.x, apex.y];
+  g.poly(side).fill(darker(P.slate, 0.2));
+  g.poly(front).fill(P.slate);
+  snowOn(g, front, snow * 0.8);
+  g.rect(tx0 + tw * 0.38, ty - s * 0.24, tw * 0.24, s * 0.24).fill(P.door);
+  if (!clock) {
+    g.rect(tx0 + tw * 0.35, ty - th + s * 0.12, tw * 0.3, s * 0.14).fill(
+      P.door,
+    );
+    return {};
+  }
+  const r = tw * 0.36;
+  const cx = tx0 + tw / 2;
+  const cy = ty - th + s * 0.2;
+  g.circle(cx, cy, r)
+    .fill(P.clockFace)
+    .stroke({ width: Math.max(1, r * 0.12), color: P.timber });
+  for (let k = 0; k < 12; k += 3) {
+    const a = (k * Math.PI) / 6;
+    g.circle(
+      cx + Math.sin(a) * r * 0.78,
+      cy - Math.cos(a) * r * 0.78,
+      Math.max(0.6, r * 0.08),
+    ).fill(P.hands);
+  }
+  return { clock: { x: cx, y: cy, r } };
+}
+
+// 時計の針（毎フレーム描き直す）。hands は clock.js の handsAt（速すぎて見えない針は null）
+export function drawClockHands(g, { x, y, r }, hands) {
+  const hand = (angle, length, width) => {
+    if (angle === null) return;
+    g.moveTo(x, y)
+      .lineTo(x + Math.sin(angle) * length, y - Math.cos(angle) * length)
+      .stroke({ width, color: P.hands, cap: "round" });
+  };
+  hand(hands.hour, r * 0.55, Math.max(1, r * 0.16));
+  hand(hands.minute, r * 0.85, Math.max(0.8, r * 0.1));
+  g.circle(x, y, Math.max(0.6, r * 0.1)).fill(P.hands);
+}
+
+// 未来のガラスのドーム: 白い輪の土台に、半分の楕円のガラス。中に木々が透け、光の筋が入る
+function dome(g, b) {
+  const { x, y, s, seed, snow } = b;
+  const rx = s * (0.42 + 0.2 * seed);
+  const ry = rx * 0.4;
+  const h = rx * 0.95;
+  const cy = y - ry;
+  g.ellipse(x, cy, rx * 1.08, ry * 1.08).fill(P.domeRim);
+  for (let k = 0; k < 4; k++) {
+    g.circle(
+      x + (hash(seed * 13, k) - 0.5) * rx * 1.1,
+      cy - h * (0.1 + 0.3 * hash(seed * 17, k)),
+      s * 0.09,
+    ).fill(0x5f9f62);
+  }
+  const glass = [];
+  for (let i = 0; i <= 20; i++) {
+    const a = (Math.PI * i) / 20;
+    glass.push(x - rx * Math.cos(a), cy - h * Math.sin(a));
+  }
+  for (let i = 1; i < 20; i++) {
+    const a = (Math.PI * i) / 20;
+    glass.push(x + rx * Math.cos(a), cy + ry * Math.sin(a));
+  }
+  g.poly(glass).fill({ color: P.dome, alpha: 0.55 });
+  const line = { width: Math.max(1, s * 0.025), color: 0xffffff, alpha: 0.5 };
+  // 正面に見える2本の経線（土台の手前から、てっぺんまで）
+  for (const k of [-0.5, 0.5]) {
+    const depth = ry * Math.sqrt(1 - k * k);
+    for (let i = 0; i <= 12; i++) {
+      const t = (Math.PI / 2) * (i / 12);
+      const px = x + k * rx * Math.cos(t);
+      const py = cy + depth * Math.cos(t) - h * Math.sin(t);
+      if (i === 0) g.moveTo(px, py);
+      else g.lineTo(px, py);
+    }
+  }
+  g.stroke(line);
+  g.ellipse(x - rx * 0.38, cy - h * 0.6, rx * 0.12, h * 0.2).fill({
+    color: 0xffffff,
+    alpha: 0.45,
+  });
+  snowOn(
+    g,
+    [x - rx * 0.5, cy - h * 0.86, x, cy - h, x + rx * 0.5, cy - h * 0.86],
+    snow * 0.7,
+  );
 }
 
 // 工場: のこぎり屋根の長い建物と、奥の煙突。戻り値は煙の出る所
@@ -370,11 +623,12 @@ function tower(g, b) {
   };
 }
 
-// 時代と区画に合わせて建物を1つ描く。
-// b は { era, index（都市の中で中心から何番目か）, x, y, s, seed, r, extra, snow }。
-// 戻り値は動くものの位置: { smoke }（煙突）や { beacon }（赤い灯）
+// 大地の見た目と時代と区画に合わせて建物を1つ描く。
+// b は { era（大地の見た目）, age（時代の番号）, clock（機械式時計を発明したか）, index（都市の中で
+// 中心から何番目か）, x, y, s, seed, r, extra, snow }。
+// 戻り値は動くものの位置: { smoke }（煙突）や { beacon }（赤い灯）や { clock }（時計の針）
 export function drawBuilding(g, b) {
-  const { era, index, s, seed } = b;
+  const { era, age, index, s, seed } = b;
   if (era === HUNTING) {
     hut(g, b);
     return {};
@@ -392,8 +646,17 @@ export function drawBuilding(g, b) {
     return {};
   }
   if (era === CITY) {
+    // 古代: 日干しれんがの家と、まんなかに段のある神殿
+    if (age <= ANCIENT) {
+      if (index === 0) ziggurat(g, b);
+      else mudHouse(g, b);
+      return {};
+    }
+    // 中世: 石の家と、まんなかに城。近世から: しっくいの家と、まんなかに市庁舎
+    const medieval = age === MEDIEVAL;
     if (index === 0) {
-      hall(g, b);
+      if (!medieval) return townHall(g, b);
+      castle(g, b);
       return {};
     }
     const h = seed < 0.3 ? s * 0.62 : s * 0.42;
@@ -402,14 +665,24 @@ export function drawBuilding(g, b) {
       d: s * (0.55 + 0.2 * seed),
       h,
       roofH: s * 0.22,
-      wall: P.stone,
+      wall: medieval ? P.stone : P.plaster,
       roof: P.tile,
+      timber: !medieval,
     });
     return {};
   }
   if (era === INDUSTRY) {
     if (index % 4 === 2) return factory(g, b);
     apartment(g, b);
+    return {};
+  }
+  // 未来: 低い店の区画と、ところどころの区画を、ガラスのドームにする
+  if (
+    age >= FUTURE &&
+    index > 0 &&
+    (index % 4 === 3 || (b.r > 0.62 && seed < 0.35))
+  ) {
+    dome(g, b);
     return {};
   }
   return tower(g, b);

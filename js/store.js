@@ -1,15 +1,30 @@
 // 保存: 記録を localStorage に読み書きする
 import { CONFIG } from "./config.js";
 
-// 記録の形: { version, firstOpened, speeds: [{ t, rate }, …], interventions: [{ type, u, v, t, year }, …] }
-// ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）
-// ・speeds: 「現実の時刻 t から、倍率 rate で進んだ」という記録。時刻の順に並ぶ
-// ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t、その時の世界年 year。起きた順に並ぶ
-// ・religion: 宗教の誕生 { t, year }（生まれた介入の現実の時刻と世界年。生まれるまでは、ない）
+// 記録の形: { version, firstOpened, seed, rates: [{ t, rate }, …], interventions: [{ type, u, v, t }, …] }
+// ・firstOpened: このブラウザで最初に開いた現実の時刻（ミリ秒）。ゲームの開始（世界年 0年）
+// ・seed: 乱数の種（最初に開いたときに決める整数）。技術の必要な発展度のぶれと、
+//   研究する順番を決める（tech.js）
+// ・rates: 「現実の時刻 t から、倍率 rate（世界年が現実の何倍で進むか）で進んだ」という記録。
+//   時刻の順に並ぶ。最初の1件は、ゲームの開始から倍率1倍
+// ・interventions: 神の介入。種類 type、場所 u・v、現実の時刻 t。起きた順に並ぶ
+// ・religion: 宗教の誕生 { t }（生まれた介入の現実の時刻。生まれるまでは、ない）
 // ・lastSeen: 最後に見ていた現実の時刻（ミリ秒。「留守の間に起きたこと」に使う）
+// 時間で決まるもの（世界年・発展度など）は記録せず、現実の時刻と倍率の記録から毎回求める
 
-// 記録を保存するキー
-const STORAGE_KEY = CONFIG.storageKey;
+// 今の記録の形の番号
+const VERSION = 4;
+
+// 確認用（release の前に外す）: アドレスに ?debug を付けて開いたか
+export const debugMode =
+  typeof location !== "undefined" &&
+  new URLSearchParams(location.search).has("debug");
+
+// 記録を保存するキー（前の形の記録は別のキーにあり、読まない。消さずにそのまま残る）。
+// 確認用のときは別のキーにして、本当の記録に触れない
+const STORAGE_KEY = debugMode
+  ? `${CONFIG.storageKey}-debug`
+  : CONFIG.storageKey;
 
 function loadRecords() {
   try {
@@ -29,32 +44,45 @@ function saveRecords(records) {
   }
 }
 
-// ページを開いたとき: 記録を読む。記録がなければ「世界の始まりから今まで
-// 標準の倍率で進んでいた」という記録を1件作って保存する
+// 乱数の種を1つ決める（0〜2^32 − 1 の整数）
+function newSeed() {
+  return Math.floor(Math.random() * 2 ** 32);
+}
+
+// ページを開いたとき: 記録を読む。記録がなければ、今の時刻 nowMs をゲームの開始とし、
+// 「ゲームの開始から倍率1倍（現実と同じ）で進む」という記録を1件と、乱数の種を作って保存する
 export function openRecords(nowMs) {
   const saved = loadRecords();
-  if (saved && Array.isArray(saved.speeds) && saved.speeds.length > 0) {
-    // 介入を作る前の記録には、介入の一覧がない
+  if (
+    saved &&
+    saved.version === VERSION &&
+    Array.isArray(saved.rates) &&
+    saved.rates.length > 0 &&
+    Number.isInteger(saved.seed)
+  ) {
     if (!Array.isArray(saved.interventions)) saved.interventions = [];
+    if (!Number.isFinite(saved.firstOpened))
+      saved.firstOpened = saved.rates[0].t;
     return saved;
   }
   const records = {
-    version: 1,
+    version: VERSION,
     firstOpened: nowMs,
-    speeds: [{ t: CONFIG.worldStart, rate: CONFIG.standardRate }],
+    seed: newSeed(),
+    rates: [{ t: nowMs, rate: 1 }],
     interventions: [],
   };
   saveRecords(records);
   return records;
 }
 
-// 速さを1件（「現実の時刻 t から、倍率 rate で進む」）、記録に足して保存する
-export function addSpeed(records, speed) {
-  records.speeds.push(speed);
+// 倍率を1件（「現実の時刻 t から、倍率 rate で進む」）、記録に足して保存する
+export function addRate(records, rate) {
+  records.rates.push(rate);
   saveRecords(records);
 }
 
-// 宗教の誕生（現実の時刻 t と世界年 year）を記録して保存する
+// 宗教の誕生（現実の時刻 t）を記録して保存する
 export function setReligion(records, religion) {
   records.religion = religion;
   saveRecords(records);
@@ -74,4 +102,15 @@ export function setLastSeen(records, t) {
 export function addIntervention(records, intervention) {
   records.interventions.push(intervention);
   saveRecords(records);
+}
+
+// 確認用（release の前に外す。debug.js が使う）: 記録の中身を changes で書き換えて保存する
+export function rewriteRecords(records, changes) {
+  Object.assign(records, changes);
+  saveRecords(records);
+}
+
+// 確認用（release の前に外す。debug.js が使う）: 確認用の記録を消す
+export function clearDebugRecords() {
+  if (debugMode) localStorage.removeItem(STORAGE_KEY);
 }
