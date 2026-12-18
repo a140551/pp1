@@ -219,8 +219,7 @@ export function drawLot(g, place, b) {
   const ctx = { ...b, frame };
   const { era, age, season } = b;
   if (era === HUNTING) {
-    if (place.seed < 0.5) B.tent(g, 0, 0, 0, 3 + place.seed * 1.2);
-    else B.roundHut(g, 0, 0, 0, 3 + place.seed * 0.8, 0xa08060, 0xb89858);
+    B.tent(g, 0, 0, 0, 2.8 + place.seed * 0.8, [0xb09060, 0xa88a5a, 0xc0a070][Math.floor(place.seed * 3)]);
   } else if (era === FARMING) {
     villageHouse(g, rect, season);
   } else if (era === CITY && age <= ANCIENT) {
@@ -334,6 +333,205 @@ export function drawStreets(g, site, places, { era, age, view }) {
       const [ax, ay] = at(p0, v);
       const [bx, by] = at(p1, v);
       g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 0.6, color: 0x8a8270, alpha: 0.35 });
+    }
+  }
+}
+
+// ----- 野営地（狩りの時代） -----
+
+// 野営地の index 番目（count 張りのうち）のテントの場所: 焚き火（都市のまんなか）を囲む輪に並べる。
+// place（区画）の seed で輪からの離れ方を少し変える。戻り値は place に場所を重ねた新しい区画（四角は持たない）
+export function campPlace(site, place, index, count) {
+  const x = site.u * REGION.width;
+  const y = site.v * REGION.height;
+  const a = (index / count) * Math.PI * 2 + 0.3;
+  const r = (11 + 4 * place.seed + Math.max(0, count - 7) * 1.2) * K;
+  const U = y + x / 2 + Math.cos(a) * r;
+  const V = y - x / 2 + Math.sin(a) * r;
+  const [u, v] = mapPoint(U, V);
+  return { ...place, u, v, rect: null };
+}
+
+// 野営地の地面（踏み固めた所）と干し棚を置く。add(depth) は新しい部品を返す
+export function drawCampGround(add, site, { view, count }) {
+  const p = view.toWorld(site.u, site.v);
+  const wide = 1 + Math.max(0, count - 7) * 0.1;
+  const g = add(-1e7);
+  g.position.set(p.x, p.y);
+  g.scale.set(K);
+  const disc = (ru, rv, c, a) => {
+    const pts = circUV(0, 0, ru * wide, rv * wide, 20);
+    const out = [];
+    for (let k = 0; k < pts.length; k += 2) out.push(...P(pts[k], pts[k + 1], 0));
+    fp(g, out, c, a);
+  };
+  disc(19, 17, 0xa89a6a, 0.55);
+  disc(9, 8, 0x9a8a5a, 0.5);
+  // 干し棚（焚き火の右奥）
+  const [ru, rv] = [6, -8];
+  const [, dy] = P(ru, rv, 0);
+  const rack = add(p.y + dy * K);
+  rack.position.set(p.x, p.y);
+  rack.scale.set(K);
+  B.dryingRack(rack, ru, rv, 0);
+}
+
+// ----- 城壁と門 -----
+
+// アイソメの点 (U, V)（世界の座標の大きさ）の、地図の座標
+function mapPoint(U, V) {
+  return [(U - V) / REGION.width, (U + V) / 2 / REGION.height];
+}
+
+// 都市 site の城壁: 建物のある区画を囲む四角い壁（U と V に沿う辺）を建てる。
+// 道が壁を横切る所は門の塔（道をまたぐアーチの通路）、角と、ところどころに丸い塔。
+// 川と海の上には壁を建てず、両岸が陸の川の切れ目は、水の上をまたぐ水門で閉じる。
+// 古代は日干しれんがの低い壁（門の塔はなく、道の所をあける）。
+// add(depth) は、重ねる順 depth の新しい部品（Graphics）を返す。roads は今ある道（map.js の roadsAt）
+export function drawTownWall(add, site, places, roads, { age, view }) {
+  if (places.length === 0) return;
+  const W = TOWN.wall;
+  const ancient = age <= ANCIENT;
+  const stone = ancient ? W.mud : W.stone;
+  const x = site.u * REGION.width;
+  const y = site.v * REGION.height;
+  const cu = y + x / 2;
+  const cv = y - x / 2;
+  // 壁の大きさ: 建物のある区画のいちばん外の角から、少し離す
+  let r = 0;
+  for (const place of places) {
+    const [U, V] = [place.v * REGION.height + (place.u * REGION.width) / 2, place.v * REGION.height - (place.u * REGION.width) / 2];
+    const [u0, v0, u1, v1] = place.rect ?? [0, 0, 0, 0];
+    r = Math.max(r, Math.abs(U + u0 - cu), Math.abs(U + u1 - cu), Math.abs(V + v0 - cv), Math.abs(V + v1 - cv));
+  }
+  r = Math.ceil((r + W.gap) / W.step) * W.step;
+  // 地面の高さ（世界の座標の大きさ）
+  const heightAt = (U, V) => {
+    const [u, v] = mapPoint(U, V);
+    return view.flat(u, v).y - view.toWorld(u, v).y;
+  };
+  // (U0, V0) を原点とする部品を作り、部品の中の座標への直し方を渡して描く
+  const piece = (U0, V0, front, draw) => {
+    const [u, v] = mapPoint(U0, V0);
+    const p = view.toWorld(u, v);
+    const [fu, fv] = mapPoint(front[0], front[1]);
+    const g = add(view.toWorld(fu, fv).y);
+    g.position.set(p.x, p.y);
+    g.scale.set(K);
+    const h0 = heightAt(U0, V0);
+    const local = (U, V) => [(U - U0) / K, (V - V0) / K];
+    const zOf = (U, V) => (heightAt(U, V) - h0) / K;
+    draw(g, local, zOf);
+  };
+  const ring = [
+    [cu - r, cv - r],
+    [cu + r, cv - r],
+    [cu + r, cv + r],
+    [cu - r, cv + r],
+  ];
+  const rw = W.road; // 道幅（部品の中の大きさ）
+  const td = rw + 3.2; // 門の塔の奥行きの半分
+  const hg = td * 1.5; // 門の塔の、壁に沿う長さの半分
+  for (let k = 0; k < 4; k++) {
+    const A = ring[k];
+    const Bq = ring[(k + 1) % 4];
+    const alongU = A[1] === Bq[1];
+    const lo = Math.min(alongU ? A[0] : A[1], alongU ? Bq[0] : Bq[1]);
+    const hi = Math.max(alongU ? A[0] : A[1], alongU ? Bq[0] : Bq[1]);
+    const line = alongU ? A[1] : A[0];
+    const at = (s) => (alongU ? [s, line] : [line, s]);
+    // 門: 道（まっすぐな線）が、この辺を横切る所
+    const gates = [];
+    for (const road of roads) {
+      const [au, av] = road.a;
+      const [bu, bv] = road.b;
+      const pa = [av * REGION.height + (au * REGION.width) / 2, av * REGION.height - (au * REGION.width) / 2];
+      const pb = [bv * REGION.height + (bu * REGION.width) / 2, bv * REGION.height - (bu * REGION.width) / 2];
+      const c0 = (alongU ? pa[1] : pa[0]) - line;
+      const c1 = (alongU ? pb[1] : pb[0]) - line;
+      if (c0 * c1 > 0 || c0 === c1) continue;
+      const t = c0 / (c0 - c1);
+      const s = (alongU ? pa[0] : pa[1]) + ((alongU ? pb[0] : pb[1]) - (alongU ? pa[0] : pa[1])) * t;
+      if (s < lo + hg * K || s > hi - hg * K) continue;
+      if (gates.some((q) => Math.abs(q - s) < hg * K * 2.2)) continue;
+      gates.push(s);
+    }
+    // 門の所を抜いた、壁の区間
+    let spans = [[lo, hi]];
+    for (const s of gates) {
+      const c0 = s - hg * K;
+      const c1 = s + hg * K;
+      spans = spans.flatMap(([x0, x1]) => {
+        if (c1 <= x0 || c0 >= x1) return [[x0, x1]];
+        const out = [];
+        if (c0 > x0) out.push([x0, c0]);
+        if (c1 < x1) out.push([c1, x1]);
+        return out;
+      });
+    }
+    for (const s of gates) {
+      const [gu, gv] = at(s);
+      if (!dry(gu, gv)) continue;
+      const e = (alongU ? [hg, td] : [td, hg]).map((t) => t * K);
+      piece(gu, gv, [gu + e[0], gv + e[1]], (g, local) => {
+        const a = local(...at(s - hg * K));
+        const b = local(...at(s + hg * K));
+        if (ancient) {
+          for (const p of [a, b]) B.tower(g, p[0], p[1], 0, 2.4, 6, stone, "flat", stone);
+        } else {
+          B2.gateHouse(g, a, b, 0, rw * 2, stone, W.roof, 12.5, td);
+        }
+      });
+    }
+    for (const [x0, x1] of spans) {
+      const n = Math.max(1, Math.ceil((x1 - x0) / W.step));
+      const wet = [];
+      for (let i = 0; i < n; i++) {
+        const [mu, mv] = at(x0 + ((x1 - x0) * (i + 0.5)) / n);
+        wet.push(!dry(mu, mv));
+      }
+      for (let i = 0; i < n; i++) {
+        const p0 = at(x0 + ((x1 - x0) * i) / n);
+        const p1 = at(x0 + ((x1 - x0) * (i + 1)) / n);
+        const front = [Math.max(p0[0], p1[0]), Math.max(p0[1], p1[1])];
+        if (wet[i]) {
+          // 両岸が陸の川の切れ目は水門で閉じる（切れ目の始まりで、まとめて描く）
+          if (ancient || i === 0 || wet[i - 1]) continue;
+          let j = i;
+          while (j < n - 1 && wet[j + 1]) j++;
+          if (j === n - 1) continue;
+          const qa = p0;
+          const qb = at(x0 + ((x1 - x0) * (j + 1)) / n);
+          const qm = at(x0 + ((x1 - x0) * (i + j + 1)) / (2 * n));
+          const [mu, mv] = mapPoint(...qm);
+          if (!isLand(mu, mv, 0.006)) continue; // 海は閉じない
+          piece(qa[0], qa[1], [Math.max(qa[0], qb[0]), Math.max(qa[1], qb[1])], (g, local, zOf) => {
+            const zw = zOf(...qm) + 1;
+            const zt = Math.max(zOf(...qa), zOf(...qb)) + 7.5;
+            B2.waterGate(g, local(...qa), local(...qb), zw, zt, stone);
+          });
+          continue;
+        }
+        piece(p0[0], p0[1], front, (g, local, zOf) => {
+          B.wallSeg(g, local(...p0), local(...p1), zOf(...p0), ancient ? 4.5 : 7.5, stone);
+        });
+        // 塔: 岸のきわと、ところどころ
+        const shore = (i > 0 && wet[i - 1]) || (i < n - 1 && wet[i + 1]);
+        if (!ancient && (shore || (i % 4 === 2 && i < n - 1))) {
+          const q = shore && i > 0 && wet[i - 1] ? p0 : p1;
+          piece(q[0], q[1], [q[0] + 4 * K, q[1] + 4 * K], (g) => {
+            B.tower(g, 0, 0, 0, 3, 11, stone, "cone", W.roof);
+          });
+        }
+      }
+    }
+    // 角の塔
+    const [tu, tv] = A;
+    if (dry(tu, tv)) {
+      piece(tu, tv, [tu + 4 * K, tv + 4 * K], (g) => {
+        if (ancient) B.tower(g, 0, 0, 0, 2.6, 6.5, stone, "flat", stone);
+        else B.tower(g, 0, 0, 0, 3.8, 13, stone, "cone", W.roof);
+      });
     }
   }
 }

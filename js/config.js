@@ -21,7 +21,7 @@ export const CONFIG = {
       length: 9600,
       look: 0,
       population: 150,
-      buildings: [2, 8],
+      buildings: [6, 9],
       institutions: [
         {
           name: "共有財産",
@@ -1343,6 +1343,9 @@ export const CONFIG = {
       snow: 0.05, // 高いほうから、この割合の山には一年中雪が残る
       forest: 0.5, // 湿り気の多いほうから、この割合を広葉樹の森にする
       treeStep: 26, // 木を置く間隔（世界の座標）
+      isoTreeStep: 9, // アイソメの大地に描く木を置く間隔（世界の座標。見本のように細かく）
+      isoMeadow: 0.03, // 森でない野に木が生える割合
+      isoClearingShift: 45, // 都市のまわりの切り開かれた所の縁を、ずらす幅（世界の座標）
       peakStep: 64, // 山を置く間隔
       groundStep: 80, // 大地のまだらの間隔
       bake: 0.5, // 地面と岩肌を絵にするときの細かさ（世界の座標の 1 を、絵の何点にするか）
@@ -1361,6 +1364,13 @@ export const CONFIG = {
       keep: 260, // 作っておく区画の数の上限（多くなったら、長く見ていないものから消す）
       riverLevel: 2, // この段から上（遠くから見るとき）は、川をマスで切らず、帯で上に描く
       globeFade: [1.0, 1.4], // 地球の段階で、平らな世界地図からアイソメに入れ替える近づき具合（地球の半径 ÷ 画面の短いほうの辺）
+      treeLevel: 3, // 木を描く、いちばん粗い段（これより遠くでは、森は地面の色で見せる）。段が1つ上がる
+      // ごとに、木の間隔を2倍に間引き、大きさを 2 の treeGrow 乗倍にする
+      treeGrow: 0.85,
+      treeScale: 1.5, // 木の大きさ（アイソメの見本の木を 1 とする。木の size を掛ける）
+      treeMargin: 64, // 区画の木の絵の、区画の外へはみ出してよい幅
+      stampVariants: 6, // 木の形の違いの数（種類と季節ごとに、この数の形を絵にしておいて並べる）
+      stampResolution: 6, // 木の形の絵の細かさ（大きさ 1 の木の 1 を、絵の何点にするか）
       seasonSteps: 24, // 1年を何段階に分けて大地の色を描き直すか
       seasonMinMs: 4000, // 段階が、これより短い現実の時間で進むときは、段階の数を減らす
       // 高さ（世界の座標）
@@ -1380,9 +1390,9 @@ export const CONFIG = {
       // g0・g1 は草地（まだらに混ぜる）、dry は乾いた草地、forest は森の地面、sand は砂浜、
       // meadow は山の上の草地、snowline は雪が残る高さ、snow は低い所まで積もる雪の量
       seasons: [
-        { g0: 0x5aa83c, g1: 0xb0d65a, dry: 0xb8c860, forest: [0x2f6a26, 0x4a8a34], sand: [0xe8dcaa, 0xccbc8a], meadow: 0x8cb050, snowline: 74, snow: 0 },
-        { g0: 0x4f9634, g1: 0x9cc247, dry: 0xb8b45a, forest: [0x2b6122, 0x3f7a2c], sand: [0xe6d7a3, 0xc8b784], meadow: 0x84a04a, snowline: 86, snow: 0 },
-        { g0: 0x7a8a3a, g1: 0xc0a850, dry: 0xc89a50, forest: [0x4a4a22, 0x6a5a2a], sand: [0xe0d0a0, 0xc4b080], meadow: 0xa08a48, snowline: 80, snow: 0 },
+        { g0: 0x5aa83c, g1: 0xb0d65a, dry: 0xb8c860, forest: [0x2f6a26, 0x4a8a34], sand: [0xe8dcaa, 0xccbc8a], meadow: 0x8cb050, snowline: 125, snow: 0 },
+        { g0: 0x4f9634, g1: 0x9cc247, dry: 0xb8b45a, forest: [0x2b6122, 0x3f7a2c], sand: [0xe6d7a3, 0xc8b784], meadow: 0x84a04a, snowline: 150, snow: 0 },
+        { g0: 0x7a8a3a, g1: 0xc0a850, dry: 0xc89a50, forest: [0x4a4a22, 0x6a5a2a], sand: [0xe0d0a0, 0xc4b080], meadow: 0xa08a48, snowline: 140, snow: 0 },
         { g0: 0xdfe6ee, g1: 0xf4f7fa, dry: 0xd8dde4, forest: [0x8a95a0, 0xaab4be], sand: [0xd8d4c8, 0xc8c4b8], meadow: 0xe8edf2, snowline: 30, snow: 1 },
       ],
       light: [-0.5, 0.6, 0.62], // 日の向き（U・V・高さ。左手前の上から）
@@ -1425,6 +1435,13 @@ export const CONFIG = {
       water: [0x5390c8, 0x4b89c2, 0x4d80b0, 0xb3cee2], // 川（冬は凍る）
       field: [0x8a6a45, 0x5f9440, 0xd6ae4c, 0xdce3eb], // 畑（春は耕した土、秋は実り、冬は雪）
       crop: [0x9ccc65, 0x3f7a30, 0xb58b2e, 0xbfc8d2], // 畑のうね（春は芽、夏は葉、秋は穂）
+      // 1枚ずつの畑の色（アイソメの見本の作物の色。季節ごとに5つ）
+      crops: [
+        [0x9cc858, 0x7ab848, 0xb8d070, 0x8a7a50, 0xa8c860],
+        [0xd8b84a, 0x8ab040, 0xc8a040, 0x6a9a38, 0xb89a48],
+        [0xd8b050, 0xc89a48, 0x9a7a48, 0xb89058, 0x8a6a40],
+        [0xeef2f6, 0xe4eaf0, 0xf4f6f8, 0xe8edf2, 0xeef2f6],
+      ],
       snow: [0, 0, 0, 1], // 雪の量（0〜1）
       blossom: [1, 0, 0, 0], // 花の量（0〜1。春に咲き、少しずつ散る）
     },
@@ -1466,6 +1483,8 @@ export const CONFIG = {
       reach: 1.15, // 区画を置く広がり（都市の広がりを 1 とする）
       flat: [1.05, 0.55], // 地面を平らにならす広がり（都市の広がりを 1 とする）と、まわりへなじませる幅
       budgetMs: 12, // 町を作り直すのに、1フレームに使ってよい時間（ミリ秒）
+      // 城壁: 建物から離す幅・壁を分ける長さ（世界の座標）、門を通る道幅（建物の形の大きさ）と、石・日干しれんが・屋根の色
+      wall: { gap: 8, step: 16, road: 3, stone: 0xb4aa94, mud: 0xc8a46a, roof: 0x5a4a44 },
     },
     campRadius: 0.55, // 焚き火と小屋のころの、小屋の輪の大きさ（都市の広がりを 1 とする）
     campHuts: 8, // 野営地の小屋の数（先史時代の建物の数の上限）
@@ -1506,7 +1525,8 @@ export const CONFIG = {
       gap: 0.012, // 川岸や隣の畑とのすき間
       rows: 2, // 川から外へ何列並べるか
       reach: 4, // 都市からこれより遠い畑は使わない（都市の広がりを 1 とする）
-      perBuildings: 2.5, // 建物この数ごとに、畑を1枚使う
+      perBuildings: 7.5, // 建物この数ごとに、畑を1枚使う
+      spread: 1.4, // 畑1枚ぶんの広がりに並べる畑の大きさ（広がりの1辺を 1 とする）
     },
     // 建物の色
     palette: {

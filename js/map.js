@@ -862,11 +862,12 @@ function onField(field, u, v) {
 }
 
 // 大地の見た目 look のとき、はじまりの土地で木が生えている所か: 川から離れていて、人が住む都市・
-// その畑（村から）・道（都市から）から離れている所。人が住む所が広がると、そこの森は切り開かれる
-export function isOpenLand(u, v, look) {
+// その畑（村から）・道（都市から）から離れている所。人が住む所が広がると、そこの森は切り開かれる。
+// shift（地図の座標）は、都市から離れているかを調べる場所のずらし方（切り開かれた所の縁を不規則にする）
+export function isOpenLand(u, v, look, shift = [0, 0]) {
   if (riverGap(u, v) < 0.02) return false;
   const sites = sitesInLook(look);
-  if (sites.some((site) => siteDistance(site, u, v) < 1.5)) return false;
+  if (sites.some((site) => siteDistance(site, u + shift[0], v + shift[1]) < 1.5)) return false;
   const farms = look >= FARMING ? sites.flatMap((site) => site.fields) : [];
   if (farms.some((field) => onField(field, u, v))) return false;
   if (look < CITY) return true;

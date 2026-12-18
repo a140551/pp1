@@ -25,7 +25,7 @@ import {
   sitesInLook,
   townsAt,
 } from "./map.js";
-import { natureOf } from "./planet.js";
+import { isoTreesIn, natureOf } from "./planet.js";
 import { makeRelief } from "./relief.js";
 import { createGround } from "./ground.js";
 import {
@@ -70,7 +70,16 @@ import {
   hash,
 } from "./buildings.js";
 import { drawAltar, drawTemple, templeGlow } from "./temples.js";
-import { drawLot, drawLotRuin, drawStreets, lotDepth, seasonName } from "./town.js";
+import {
+  drawLot,
+  drawLotRuin,
+  drawStreets,
+  campPlace,
+  drawCampGround,
+  drawTownWall,
+  lotDepth,
+  seasonName,
+} from "./town.js";
 import { moodOf } from "./faith.js";
 
 const WORLD = CONFIG.world;
@@ -124,6 +133,7 @@ function seasonLook(p) {
     water: seasonal(colors.water, p, mixColor),
     field: seasonal(colors.field, p, mixColor),
     crop: seasonal(colors.crop, p, mixColor),
+    crops: seasonal(colors.crops, p, (a, b, t) => a.map((color, k) => mixColor(color, b[k], t))),
     snow: seasonal(colors.snow, p, mixNumber),
     blossom: seasonal(colors.blossom, p, mixNumber),
   };
@@ -192,6 +202,14 @@ const view = {
   size: () => REGION.unit,
 };
 
+// アイソメの大地の木の探し方: source(rect, look) は、根もと（地面の高さで持ち上げる前の世界の座標）が
+// rect の中にある木の並び（planet.js の isoTreesIn。stride 倍の間隔に間引く）。人が住む所が広がって
+// 切り開かれた木は look で除く
+function makeTreeSource(terrain) {
+  return (rect, look, stride) =>
+    isoTreesIn(terrain, rect, stride).filter((t) => t.cleared > look);
+}
+
 // 世界を作って舞台に置く。terrain は地形（planet.js の makeTerrain。大陸の川と都市は
 // map.js の seedMap で足しておく）。戻り値は { scene, bounds, layout, update, toMap, toScreen,
 // globeShare（カメラの倍率で、丸い地球を見せる濃さ）, inSpace（宇宙を遠くから見ているか、ほかの天体を
@@ -207,10 +225,12 @@ export function createWorld(app, terrain) {
   lift = relief.heightAt;
   const liftXY = (x, y) =>
     relief.heightAt(x / REGION.width, y / REGION.height);
-  const iso = createGround(app, relief, terrain.seed);
   // はじまりの土地の地形（山は高さのある大地が受け持つので、山の形は描かない）
   const scenery = natureOf(terrain);
   scenery.peaks = [];
+  // アイソメの大地の木（地面の高さで持ち上げる前の場所で、区画ごとに探す）
+  const treeSource = makeTreeSource(terrain);
+  const iso = createGround(app, relief, terrain.seed, treeSource);
   for (const tree of scenery.trees) tree.y -= liftXY(tree.x, tree.y);
   // はじまりの土地の地面のまだら（季節の色を掛ける）・乾いた草・岩肌（どちらも一度だけ絵にしたもの）
   const { ground, dry, rocks } = makeGround(app.renderer, scenery);
@@ -279,6 +299,7 @@ export function createWorld(app, terrain) {
     iso.view,
     land,
     shimmer,
+    iso.trees,
     peaksGroup,
     continent.homePeaks,
     routeSlot,
@@ -454,11 +475,13 @@ export function createWorld(app, terrain) {
   }
 
   // 狩りの時代の焚き火（野営地のまんなか）。炎は毎フレーム描き直す
+  // 大きさはアイソメの見本の焚き火（町の建物と同じ倍率）に合わせ、煙をのぼらせる
   function addCampfire(site) {
     const { x, y } = view.toWorld(site.u, site.v);
-    const s = buildingSize();
+    const s = WORLD.town.scale * 10;
     drawCampfire(addFixture(y), { x, y, s });
     current.fire = { g: addFixture(y + 0.01), x, y, s };
+    current.smokes.push({ g: addFixture(y + 0.02), x, y: y - s * 0.5, s: s * 1.6, seed: 0.37 });
   }
 
   // 城壁: 都市を輪で囲み、道が出ていく所に門をあける。
@@ -557,6 +580,7 @@ export function createWorld(app, terrain) {
     return [
       era,
       styleKey,
+      roadsNow.length, // 門の場所
       snow,
       part.places.length,
       part.extra.toFixed(3),
@@ -573,8 +597,13 @@ export function createWorld(app, terrain) {
     const piece = newPiece(key, townBox(site));
     current = piece;
     const homeTown = i < homeCount;
-    if (era === HUNTING) addCampfire(site);
-    if (era === CITY) addWalls(site);
+    if (era === HUNTING) {
+      drawCampGround(addFixture, site, { view, count: part.places.length });
+      addCampfire(site);
+    }
+    if (era === CITY) {
+      drawTownWall(addFixture, site, places, roadsNow, { age, view });
+    }
     if (style.mill) addMachine(site, i, "windmill");
     if (style.port && i === 0) addMachine(site, i, "spaceport");
     if (fear && homeTown) addAltar(site);
@@ -584,13 +613,15 @@ export function createWorld(app, terrain) {
     // 通りと広場（地面の上。建物より先に描く）
     drawStreets(addFixture(-1e7), site, places, { era, age, view });
     const season = seasonName(snow);
-    places.forEach((place, index) => {
-      if (place === temple && !ruins.has(place)) return;
+    places.forEach((lot, index) => {
+      if (lot === temple && !ruins.has(lot)) return;
+      // 狩りの時代は、区画のかわりに焚き火を囲む輪にテントを張る
+      const place = era === HUNTING ? campPlace(site, lot, index, places.length) : lot;
       const y = lotDepth(view, place);
       const s = buildingSize();
       const { seed } = place;
-      if (ruins.has(place)) {
-        const cause = ruins.get(place).type; // 焼けたか、水に流されたか
+      if (ruins.has(lot)) {
+        const cause = ruins.get(lot).type; // 焼けたか、水に流されたか
         drawLotRuin(addFixture(y), place, { view, cause });
         return;
       }
@@ -1028,7 +1059,7 @@ export function createWorld(app, terrain) {
     const rich = actsWithin(acts, "flood", year, years, after);
     const fieldKey = [...wet, ...rich].map((a) => a.type + a.t).join(",");
     const count = `${cityCount(civ)},${overseasCount(civ)}`;
-    const key = `${step} ${era} ${civ.buildings} ${count} ${fieldKey} ${style.rail}`;
+    const key = `${step} ${era} ${age} ${civ.buildings} ${count} ${fieldKey} ${style.rail}`;
     if (key !== landKey) {
       landKey = key;
       drawFarmsAndRoads(
@@ -1036,6 +1067,7 @@ export function createWorld(app, terrain) {
         view,
         look,
         era,
+        age,
         towns,
         wet,
         rich,
@@ -1083,8 +1115,8 @@ export function createWorld(app, terrain) {
     const scale = scene.scale.x;
     const extent = areaRect(STAGES[stage].extent);
     const detail = continent.update({ rect, scale, stage: extent });
-    natureGroup.alpha = detail;
-    natureGroup.visible = detail > 0.01;
+    natureGroup.alpha = detail * (1 - isoShare(scale));
+    natureGroup.visible = natureGroup.alpha > 0.01;
     // アイソメの大地と、平らな地面（地球の段階で引いたときの世界地図）を入れ替える
     isoAlpha = isoShare(scale);
     const flatAlpha = 1 - isoAlpha;
@@ -1098,6 +1130,8 @@ export function createWorld(app, terrain) {
     continent.homePeaks.visible &&= flatAlpha > 0.001;
     iso.view.alpha = isoAlpha;
     iso.view.visible = isoAlpha > 0.001;
+    iso.trees.alpha = isoAlpha;
+    iso.trees.visible = iso.view.visible;
     if (iso.view.visible && scene.visible) {
       iso.update({ rect, scale, extent, progress, rate, look: era });
     }

@@ -11,8 +11,13 @@
 // ・波の数は、同じ広さに同じ数（拡大しても密にならない）。波の場所は、区画ごとに決まった種の乱数で決める
 import { CONFIG } from "./config.js";
 import { clamp01, fbm, mouthWeight, smooth } from "./relief.js";
+import { P as isoP, SINK, seed as seedIso } from "./iso.js";
+import { tree as isoTree } from "./iso-trees.js";
 
 const RELIEF = CONFIG.world.relief;
+const W = CONFIG.world.region.width;
+const H = CONFIG.world.region.height;
+const SEASONS = ["spring", "summer", "autumn", "winter"]; // 木の形に渡す季節の名前
 const SEA = RELIEF.sea;
 const RIVER = RELIEF.river;
 
@@ -103,8 +108,11 @@ function flat(points, height) {
 
 // アイソメの大地を作る。relief は relief.js の makeRelief、seed は世界の乱数の種。
 // 戻り値は { view（世界に置く入れ物）, update({ rect, scale, extent, progress, rate, look }) }
-export function createGround(app, relief, seed) {
+export function createGround(app, relief, seed, treeSource = () => []) {
   const view = new PIXI.Container();
+  // 木（区画ごとの絵。地面と畑と道の上、建物の下に置く。奥の区画から手前へ）
+  const trees = new PIXI.Container();
+  trees.sortableChildren = true;
   const under = new PIXI.Container(); // まだ描いていない所の代わりに見せる、粗い段の絵
   const main = new PIXI.Container();
   under.sortableChildren = true;
@@ -653,7 +661,106 @@ export function createGround(app, relief, seed) {
     if (tile.sprite) {
       tile.sprite.destroy({ texture: true, textureSource: true });
     }
+    if (tile.trees) tile.trees.destroy({ texture: true, textureSource: true });
     tiles.delete(key);
+  }
+
+  // 木の形の見本（スタンプ）: 種類・季節・形の違い（variant）ごとに、見本の木（大きさ 1）を
+  // 影と木に分けて小さな絵にしておく。{ crown, shade }（どちらも根もとを原点とする Sprite の作り方）
+  const stamps = new Map();
+  function stampOf(type, season, variant) {
+    const key = `${type} ${season} ${variant}`;
+    let stamp = stamps.get(key);
+    if (stamp) return stamp;
+    const shade = new PIXI.Graphics();
+    const crown = new PIXI.Graphics();
+    SINK.shadow = (uv, alpha) => {
+      const pts = [];
+      for (let k = 0; k < uv.length; k += 2) pts.push(...isoP(uv[k], uv[k + 1], 0));
+      shade.poly(pts).fill({ color: 0x07121a, alpha });
+    };
+    seedIso(variant * 7919 + type.length * 104729 + 17);
+    isoTree(crown, 0, 0, 0, type, season, 1);
+    SINK.shadow = null;
+    const bake = (target) => {
+      const bounds = target.getLocalBounds();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        target.destroy();
+        return null;
+      }
+      const texture = app.renderer.generateTexture({
+        target,
+        frame: new PIXI.Rectangle(bounds.x, bounds.y, bounds.width, bounds.height),
+        resolution: RELIEF.stampResolution,
+        antialias: true,
+      });
+      target.destroy();
+      return { texture, x: bounds.x, y: bounds.y };
+    };
+    stamp = { crown: bake(crown), shade: bake(shade) };
+    stamps.set(key, stamp);
+    return stamp;
+  }
+
+  // スタンプ part を、根もと (x, y)・大きさ s で置く Sprite
+  function stampSprite(part, x, y, s) {
+    const sprite = new PIXI.Sprite(part.texture);
+    sprite.position.set(x + part.x * s, y + part.y * s);
+    sprite.scale.set(s);
+    return sprite;
+  }
+
+  // 区画 tile の木を、アイソメの見本の木の形（スタンプ）で絵にする（近くから見る段だけ）。
+  // 根もとが区画の中にある木を、奥から手前へ並べ、影は先にまとめて地面に落とす。
+  // season は季節の名前、look は大地の見た目（切り開かれた所の木は描かない）
+  function paintTrees(tile, season, look) {
+    if (tile.level > RELIEF.treeLevel) return null;
+    const T = RELIEF.tile * 2 ** tile.level;
+    const x0 = tile.i * T;
+    const y0 = tile.j * T;
+    // 粗い段では、木の間隔を広げて大きく描く（区画ごとの木の数をそろえる）
+    const stride = 2 ** Math.max(0, tile.level - 1);
+    const list = treeSource({ x: x0, y: y0, width: T, height: T }, look, stride);
+    if (list.length === 0) return null;
+    const shades = new PIXI.Container();
+    const crowns = new PIXI.Container();
+    const grow = RELIEF.treeScale * stride ** RELIEF.treeGrow;
+    const sorted = [...list].sort((a, b) => a.y - b.y);
+    for (const t of sorted) {
+      const z = relief.heightAt(t.x / W, t.y / H);
+      const type = t.kind ?? (t.conifer ? "conifer" : "broad");
+      const variant = Math.floor(t.tone * RELIEF.stampVariants);
+      const stamp = stampOf(type, season, variant);
+      const s = grow * t.size;
+      const y = t.y - z;
+      if (stamp.shade) shades.addChild(stampSprite(stamp.shade, t.x, y, s));
+      if (stamp.crown) crowns.addChild(stampSprite(stamp.crown, t.x, y, s));
+    }
+    const holder = new PIXI.Container();
+    holder.addChild(shades, crowns);
+    const margin = RELIEF.treeMargin * stride;
+    const bounds = holder.getLocalBounds();
+    const left = Math.max(bounds.x, x0 - margin);
+    const right = Math.min(bounds.x + bounds.width, x0 + T + margin);
+    const top = Math.max(bounds.y, y0 - RELIEF.peak - 80 - margin);
+    const bottom = Math.min(bounds.y + bounds.height, y0 + T + margin);
+    if (right <= left || bottom <= top) {
+      holder.destroy({ children: true });
+      return null;
+    }
+    const frameRect = new PIXI.Rectangle(left, top, right - left, bottom - top);
+    const texture = app.renderer.generateTexture({
+      target: holder,
+      frame: frameRect,
+      resolution: tile.resolution,
+      antialias: true,
+    });
+    holder.destroy({ children: true });
+    const sprite = new PIXI.Sprite(texture);
+    sprite.position.set(left, top);
+    sprite.width = frameRect.width;
+    sprite.height = frameRect.height;
+    return sprite;
   }
 
   // 毎フレーム: 画面に見えている範囲 rect（世界の座標）・カメラの倍率 scale・見せてよい範囲 extent に
@@ -667,6 +774,7 @@ export function createGround(app, relief, seed) {
     const step = Math.min(steps - 1, Math.floor(progress * steps));
     const version = `${steps} ${step} ${look}`;
     const P = paletteAt((step + 0.5) / steps);
+    const season = SEASONS[Math.min(3, Math.floor(((step + 0.5) / steps) * 4))];
     // 細かさの段と、絵の細かさ
     const need = RELIEF.cellPx / (RELIEF.cell * scale);
     const level = Math.max(0, Math.min(RELIEF.levels - 1, Math.ceil(Math.log2(Math.max(1, need)))));
@@ -738,6 +846,13 @@ export function createGround(app, relief, seed) {
       const sprite = paintTile(tile, P, look);
       if (tile.sprite) tile.sprite.destroy({ texture: true, textureSource: true });
       tile.sprite = sprite ?? new PIXI.Sprite(PIXI.Texture.EMPTY);
+      // 木は、季節（4つ）か大地の見た目が変わったときだけ描き直す
+      const treeKey = `${season} ${look}`;
+      if (tile.treeKey !== treeKey) {
+        if (tile.trees) tile.trees.destroy({ texture: true, textureSource: true });
+        tile.trees = paintTrees(tile, season, look);
+        tile.treeKey = treeKey;
+      }
       tile.version = version;
     }
     // 見せるものを入れ物に入れる（奥の区画から手前へ）
@@ -750,8 +865,16 @@ export function createGround(app, relief, seed) {
         if (tile.sprite.parent !== parent) parent.addChild(tile.sprite);
         tile.sprite.zIndex = tile.j;
         tile.sprite.visible = true;
+        // 木は、その段の区画として見せるときだけ（代わりに見せる粗い区画の木は重ねない）
+        if (tile.trees && shownMain) {
+          if (tile.trees.parent !== trees) trees.addChild(tile.trees);
+          tile.trees.zIndex = tile.j * RELIEF.tile * 2 ** tile.level;
+        } else if (tile.trees?.parent) {
+          tile.trees.parent.removeChild(tile.trees);
+        }
       } else if (tile.sprite.parent) {
         tile.sprite.parent.removeChild(tile.sprite);
+        if (tile.trees?.parent) tile.trees.parent.removeChild(tile.trees);
         tile.geo = null; // 見えなくなった区画の地形は捨てる（描き直すときに計算し直す）
       }
     }
@@ -764,5 +887,5 @@ export function createGround(app, relief, seed) {
     }
   }
 
-  return { view, update };
+  return { view, trees, update };
 }

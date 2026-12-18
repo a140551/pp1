@@ -6,7 +6,7 @@
 // 位置は世界の座標（カメラで動かす前）。view は地図の座標を世界の座標に直す関数を持つ（world.js）
 import { CONFIG } from "./config.js";
 import { mixColor } from "./draw.js";
-import { RIVERS, riverAt, roadPoint } from "./map.js";
+import { RIVERS, isLand, riverAt, riverGap, roadPoint } from "./map.js";
 import { inArea } from "./interventions.js";
 
 const WORLD = CONFIG.world;
@@ -265,10 +265,134 @@ export function drawNature(layers, nature, look, rough = false) {
 
 // ----- 畑と道（変わったときに描き直す） -----
 
-// 畑: 季節の色で塗り、川から外へ向かううねを並べる。
+// 畑の作り方（時代ごとに、アイソメの見本の並べ方で）:
+//   古代まで: 小さな畑が、向きをそろえてまとまる
+//   中世: 細長い帯の畑を何本も並べた組を、向きを変えて寄せ合う
+//   近世: 大小の四角い畑を、すき間なく寄せ合い、まわりに生け垣
+//   近代: 同じ形の畑の格子と、まわりの農道
+//   現代から: 圃場整備（同じ形の細長い畑と、農道と用水路）
+// 畑1枚ぶんの広がり（map.js の畑の角 points）の中に、まんなかを原点とするアイソメの向き（U・V。
+// 世界の座標の大きさ）の畑の並びを作る。戻り値は { plots: [{ pts, color, hedge }], tracks: [{ a, b, w, canal }] }
+function fieldPlan(kind, side, random) {
+  const plots = [];
+  const tracks = [];
+  const rr = (a, b) => a + (b - a) * random();
+  const rot = (x, y, r) => [x * Math.cos(r) - y * Math.sin(r), x * Math.sin(r) + y * Math.cos(r)];
+  const plot = (cu, cv, lu, lv, r, o = {}) => {
+    const j = o.jit ?? 0.4;
+    const pts = [
+      [-lu / 2, -lv / 2],
+      [lu / 2, -lv / 2],
+      [lu / 2, lv / 2],
+      [-lu / 2, lv / 2],
+    ].map(([x, y]) => {
+      const [a, b] = rot(x, y, r);
+      return [cu + a + rr(-j, j), cv + b + rr(-j, j)];
+    });
+    plots.push({ pts, color: o.color ?? Math.floor(random() * 5), hedge: o.hedge ?? 0, rowGap: o.row ?? 3 });
+  };
+  if (kind === "plots") {
+    const r = rr(-0.6, 0.6);
+    const cw = side * rr(0.17, 0.23);
+    const ch = side * rr(0.13, 0.17);
+    for (let i = -2; i <= 2; i++) {
+      for (let j = -2; j <= 2; j++) {
+        if (Math.hypot(i / 2.4, j / 2.0) > 1 || random() < 0.22) continue;
+        const [a, b] = rot(i * (cw + 2), j * (ch + 2), r);
+        plot(a, b, cw * rr(0.8, 1.04), ch * rr(0.8, 1.04), r + rr(-0.07, 0.07), { jit: 1.2 });
+      }
+    }
+  } else if (kind === "strips") {
+    const r = rr(-0.25, 0.25);
+    const groups = 2 + Math.floor(random() * 2);
+    for (let f = 0; f < groups; f++) {
+      const alongV = (f % 2 === 0) === random() < 0.5;
+      const len = side * rr(0.4, 0.5);
+      const sw = side * rr(0.06, 0.075);
+      const ns = 5 + Math.floor(random() * 3);
+      const ox = f === 1 ? len * 0.55 : f === 2 ? -len * 0.55 : 0;
+      const color = Math.floor(random() * 5);
+      for (let s = 0; s < ns; s++) {
+        const off = (s - (ns - 1) / 2) * (sw + 0.8);
+        const [a, b] = alongV ? rot(ox + off, 0, r) : rot(ox, off, r);
+        const c = random() < 0.6 ? color : Math.floor(random() * 5);
+        plot(a, b, alongV ? sw : len * rr(0.92, 1.04), alongV ? len * rr(0.92, 1.04) : sw, r, { jit: 0.5, color: c, row: 2 });
+      }
+    }
+  } else if (kind === "hedged") {
+    const cuts = (L, k) => {
+      const w = Array.from({ length: k }, () => rr(0.7, 1.3));
+      const s = w.reduce((a, b) => a + b, 0);
+      let acc = 0;
+      return w.map((x) => {
+        const out = [acc, acc + (x / s) * L];
+        acc += (x / s) * L;
+        return out;
+      });
+    };
+    for (const [a0, a1] of cuts(side * 0.9, 2 + Math.floor(random() * 2))) {
+      for (const [b0, b1] of cuts(side * 0.7, 2 + Math.floor(random() * 2))) {
+        plot(-side * 0.45 + (a0 + a1) / 2, -side * 0.35 + (b0 + b1) / 2, a1 - a0 - 1.5, b1 - b0 - 1.5, rr(-0.012, 0.012), { jit: 0.5, hedge: 0.35 });
+      }
+    }
+  } else {
+    // 近代は 2×2、現代からは 1×3 の細長い畑。まわりに農道（現代からは用水路も）
+    const modern = kind === "modern";
+    const cols = modern ? 1 : 2;
+    const rows = modern ? 3 : 2;
+    const road = modern ? 3.6 : 3.2;
+    const bw = side * 0.86;
+    const bh = side * 0.7;
+    const u0 = -bw / 2;
+    const v0 = -bh / 2;
+    const fw = (bw - (cols - 1) * 1.2) / cols;
+    const fh = (bh - (rows - 1) * 1.2) / rows;
+    const base = Math.floor(random() * 5);
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < rows; j++) {
+        const color = random() < 0.7 ? base : Math.floor(random() * 5);
+        plot(u0 + i * (fw + 1.2) + fw / 2, v0 + j * (fh + 1.2) + fh / 2, fw, fh, 0, { color, jit: 0.1, row: modern ? 2 : 2.6, hedge: modern ? 0 : 0.12 });
+      }
+    }
+    const e = road / 2 + 0.4;
+    const ua = u0 - e;
+    const ub = u0 + bw + e;
+    const va = v0 - e;
+    const vb = v0 + bh + e;
+    tracks.push({ a: [ua, va], b: [ub, va], w: road, canal: modern });
+    tracks.push({ a: [ua, va], b: [ua, vb], w: road, canal: false });
+    tracks.push({ a: [ua, vb], b: [ub, vb], w: road, canal: false });
+    tracks.push({ a: [ub, va], b: [ub, vb], w: road, canal: modern });
+  }
+  return { plots, tracks };
+}
+
+// 畑の並べ方の種類（大地の見た目 era と時代 age から）
+function fieldKind(era, age) {
+  if (era >= 4) return "modern";
+  if (era === 3) return "grid";
+  if (era === CITY && age >= 3) return "hedged";
+  if (era === CITY && age === 2) return "strips";
+  return "plots";
+}
+
+// 決まった数から作る乱数（畑ごとの並べ方に使う）
+function fieldRandom(u, v) {
+  let a = Math.floor(u * 7919e3 + v * 104729e2) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 畑: map.js の畑1枚ぶんの広がりに、時代ごとの並べ方で、アイソメの向きの畑を描く。
+// 季節の色（look の field と crop から、少しずつ違う作物の色を作る）で塗り、あぜとうねを引く。
 // 雨で潤っている畑（wet の雨の範囲に入る畑）は、濃く、緑がかった色にする。
 // 実りが増えている畑（rich の洪水の範囲に入る畑）は、うねを多く、作物を黄金色寄りにする
-function drawField({ g, view, look, wet, rich }, field) {
+function drawField({ g, view, look, era, age, wet, rich }, field) {
   const n = field.points.length;
   const u = field.points.reduce((sum, p) => sum + p[0], 0) / n;
   const v = field.points.reduce((sum, p) => sum + p[1], 0) / n;
@@ -277,24 +401,87 @@ function drawField({ g, view, look, wet, rich }, field) {
   const bare = 1 - look.snow * 0.7; // 雪が積もるほど、色の違いを弱める
   const tint = (color) =>
     moist ? mixColor(color, WORLD.wetField, 0.35 * bare) : color;
-  const fill = tint(look.field);
-  const corners = field.points.map(([pu, pv]) => view.toWorld(pu, pv));
-  g.poly(corners.flatMap((p) => [p.x, p.y]))
-    .fill(fill)
-    .stroke({ width: 1, color: mixColor(fill, 0x000000, 0.25) });
-  // 角は [川側の上, 川側のまんなか, 川側の下, 外側の下, 外側のまんなか, 外側の上]
-  const [in0, , in1, out1, , out0] = corners;
-  const lerp = (p, q, t) => [p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t];
-  const rows = fertile ? 8 : 5;
-  for (let k = 1; k < rows; k++) {
-    const t = k / rows;
-    g.moveTo(...lerp(in0, in1, t)).lineTo(...lerp(out0, out1, t));
+  // 畑の広がりの大きさ（世界の座標）
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [au, av] = field.points[i];
+    const [bu, bv] = field.points[(i + 1) % n];
+    area += au * REGION.width * bv * REGION.height - bu * REGION.width * av * REGION.height;
   }
-  const crop = tint(look.crop);
-  g.stroke({
-    width: Math.max(1, view.unit * 0.06),
-    color: fertile ? mixColor(crop, WORLD.richCrop, 0.45 * bare) : crop,
-  });
+  const side = Math.sqrt(Math.abs(area) / 2) * WORLD.fields.spread;
+  const x = u * REGION.width;
+  const y = v * REGION.height;
+  const cu = y + x / 2;
+  const cv = y - x / 2;
+  const mapOf = (U, V) => [(cu + U - (cv + V)) / REGION.width, (cu + U + cv + V) / 2 / REGION.height];
+  const at = (U, V) => view.toWorld(...mapOf(U, V));
+  // 川と海にかかる畑は描かない
+  const dry = ([U, V]) => {
+    const [pu, pv] = mapOf(U, V);
+    return riverGap(pu, pv) > 0.004 && isLand(pu, pv, 0.008);
+  };
+  const { plots, tracks } = fieldPlan(fieldKind(era, age), side, fieldRandom(u, v));
+  // 畑の色は、アイソメの見本の季節ごとの作物の色（config の seasonColors.crops）
+  const { crop } = look;
+  const colors = look.crops.map(tint);
+  const rowColor = fertile ? mixColor(tint(crop), WORLD.richCrop, 0.45 * bare) : null;
+  for (const plot of plots) {
+    if (!plot.pts.every(dry)) continue;
+    const fill = colors[plot.color];
+    const pts = plot.pts.map(([a, b]) => at(a, b));
+    g.poly(pts.flatMap((p) => [p.x, p.y]))
+      .fill(fill)
+      .stroke({ width: 0.8, color: mixColor(fill, 0x3a3020, 0.4) });
+    // うね（長い辺に平行）
+    if (look.snow < 0.6) {
+      const [p0, p1, , p3] = plot.pts;
+      const lu = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      const lv = Math.hypot(p3[0] - p0[0], p3[1] - p0[1]);
+      const long = lu >= lv;
+      const q1 = long ? p1 : p3;
+      const q2 = long ? p3 : p1;
+      const span = long ? lv : lu;
+      const m = Math.max(2, Math.floor(span / (fertile ? plot.rowGap * 0.6 : plot.rowGap)));
+      for (let k = 1; k < m; k++) {
+        const t = k / m;
+        const a = [p0[0] + (q2[0] - p0[0]) * t, p0[1] + (q2[1] - p0[1]) * t];
+        const b = [a[0] + q1[0] - p0[0], a[1] + q1[1] - p0[1]];
+        const pa = at(...a);
+        const pb = at(...b);
+        g.moveTo(pa.x, pa.y).lineTo(pb.x, pb.y);
+      }
+      g.stroke({ width: 0.6, color: rowColor ?? mixColor(fill, 0x2a2a10, 0.25), alpha: 0.55 });
+    }
+    // 生け垣（辺ごとに、低い木の並び）
+    if (plot.hedge > 0) {
+      const random = fieldRandom(plot.pts[0][0] + u, plot.pts[0][1] + v);
+      for (let k = 0; k < 4; k++) {
+        if (random() > plot.hedge * 2) continue;
+        const a = plot.pts[k];
+        const b = plot.pts[(k + 1) % 4];
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        for (let t = 1 + random() * 2; t < L; t += 4 + random() * 2) {
+          const p = at(a[0] + ((b[0] - a[0]) * t) / L, a[1] + ((b[1] - a[1]) * t) / L);
+          g.ellipse(p.x, p.y - 1.2, 2.2, 1.6).fill(mixColor(look.hedge ?? 0x4a7a32, 0xeef2f6, look.snow * 0.8));
+        }
+      }
+    }
+  }
+  // 農道と用水路
+  for (const { a, b, w, canal } of tracks) {
+    if (!dry(a) || !dry(b)) continue;
+    const pa = at(...a);
+    const pb = at(...b);
+    g.moveTo(pa.x, pa.y).lineTo(pb.x, pb.y).stroke({ width: w, color: mixColor(0xb9a57a, look.ground, look.snow * 0.55), cap: "round" });
+    if (canal) {
+      const dx = a[1] === b[1] ? 0 : w / 2 + 1.2;
+      const dy = a[1] === b[1] ? w / 2 + 1.2 : 0;
+      const ca = at(a[0] + dx, a[1] + dy);
+      const cb = at(b[0] + dx, b[1] + dy);
+      g.moveTo(ca.x, ca.y).lineTo(cb.x, cb.y).stroke({ width: 1.6, color: 0xc8c4b8 });
+      g.moveTo(ca.x, ca.y).lineTo(cb.x, cb.y).stroke({ width: 0.9, color: look.snow > 0.5 ? 0xb8ccd8 : 0x4f8fb0 });
+    }
+  }
 }
 
 // 道の色（時代で変わり、冬は雪で白っぽくなる）。橋の上の道にも使う
@@ -375,7 +562,8 @@ function drawRailsPiece({ g, view }, road, from, to) {
   g.stroke({ width: Math.max(1, half * 0.14), color: rail });
 }
 
-// 畑と道をすべて描き直す。town は都市ごとの建物の区画と畑（map.js の townsAt）、
+// 畑と道をすべて描き直す。era は大地の見た目、age は時代の番号（畑の並べ方を決める）。
+// town は都市ごとの建物の区画と畑（map.js の townsAt）、
 // wet は畑を潤している雨、rich は畑の実りを増やしている洪水（interventions.js の actsWithin）、
 // roads は今ある道（map.js の roadsAt）、rail は道に線路を重ねるか（鉄道を発明したか）
 export function drawFarmsAndRoads(
@@ -383,13 +571,14 @@ export function drawFarmsAndRoads(
   view,
   look,
   era,
+  age,
   town,
   wet,
   rich,
   roads,
   rail = false,
 ) {
-  const scene = { g, view, look, era, wet, rich };
+  const scene = { g, view, look, era, age, wet, rich };
   g.clear();
   if (era >= FARMING) {
     for (const part of town) {
