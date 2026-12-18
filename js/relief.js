@@ -10,6 +10,7 @@
 import { CONFIG } from "./config.js";
 import {
   RIVERS,
+  allSites,
   isOpenLand,
   nearLink,
   nearestCity,
@@ -144,7 +145,7 @@ export function makeRelief(terrain) {
 
   // 川を削る前の地面: { h（高さ）, m（山の高さ）, e（高さ。planet.js） }。
   // sd は海岸からの距離、cell はマスの大きさ（マスより細かい起伏は省く）
-  function base(x, y, sd, cell = RELIEF.cell) {
+  function rawBase(x, y, sd, cell = RELIEF.cell) {
     const U = y + x / 2;
     const V = y - x / 2;
     const u = x / W;
@@ -197,6 +198,49 @@ export function makeRelief(terrain) {
     m = Math.max(0, m);
     m *= smooth(sd / Math.max(14, m * 0.8));
     return { h: h + m, m, e };
+  }
+
+  // ----- 町の地面: 都市のまわりを平らにならす（建物が斜面や山の上に立たないように） -----
+  // 高さは都市のまんなかの、山を除いた地面の高さ。まわりへなめらかになじませる
+  const [flatIn, flatFade] = WORLD.town.flat;
+  const pads = allSites().map((site) => {
+    const x = site.u * W;
+    const y = site.v * H;
+    const rx = site.rx * W;
+    const ry = site.ry * H;
+    const reach = flatIn + flatFade;
+    return {
+      x,
+      y,
+      rx,
+      ry,
+      box: [x - rx * reach, y - ry * reach, x + rx * reach, y + ry * reach],
+      level: null,
+    };
+  });
+  function levelOf(pad) {
+    if (pad.level === null) {
+      const sd = coastDistance(pad.x, pad.y);
+      const b = rawBase(pad.x, pad.y, sd);
+      pad.level = Math.max(0, b.h - b.m);
+    }
+    return pad.level;
+  }
+
+  function base(x, y, sd, cell = RELIEF.cell) {
+    const b = rawBase(x, y, sd, cell);
+    if (sd < 0) return b;
+    for (const pad of pads) {
+      const [x0, y0, x1, y1] = pad.box;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const d = Math.hypot((x - pad.x) / pad.rx, (y - pad.y) / pad.ry);
+      // 海岸のすぐそばは、もとの高さのまま海へ下ろす
+      const w = (1 - smooth((d - flatIn) / flatFade)) * smooth(sd / 24);
+      if (w <= 0) continue;
+      b.h += (levelOf(pad) - b.h) * w;
+      b.m *= 1 - w;
+    }
+    return b;
   }
 
   // ----- 川: 水面の高さと幅の表（川ごとに、上から下へ riverStep ごと） -----

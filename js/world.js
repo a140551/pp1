@@ -61,17 +61,16 @@ import {
   beaconAlpha,
   drawBeacon,
   drawBridge,
-  drawBuilding,
   drawCampfire,
   drawClockHands,
   drawFlames,
   drawGate,
-  drawRuin,
   drawSmoke,
   drawWall,
   hash,
 } from "./buildings.js";
 import { drawAltar, drawTemple, templeGlow } from "./temples.js";
+import { drawLot, drawLotRuin, drawStreets, lotDepth, seasonName } from "./town.js";
 import { moodOf } from "./faith.js";
 
 const WORLD = CONFIG.world;
@@ -582,22 +581,27 @@ export function createWorld(app, terrain) {
     // 神殿が焼けたり壊れたりしているあいだは、ほかの建物と同じ跡を描く
     const temple = homeTown && temples.includes(i) ? templePlace(site) : null;
     if (temple && !ruins.has(temple)) addTemple(temple);
+    // 通りと広場（地面の上。建物より先に描く）
+    drawStreets(addFixture(-1e7), site, places, { era, age, view });
+    const season = seasonName(snow);
     places.forEach((place, index) => {
       if (place === temple && !ruins.has(place)) return;
-      const { x, y } = view.toWorld(place.u, place.v);
+      const y = lotDepth(view, place);
       const s = buildingSize();
-      const { seed, r } = place;
+      const { seed } = place;
       if (ruins.has(place)) {
         const cause = ruins.get(place).type; // 焼けたか、水に流されたか
-        drawRuin(addFixture(y), { era, x, y, s, seed, cause, snow });
+        drawLotRuin(addFixture(y), place, { view, cause });
         return;
       }
-      const building = { era, age, clock: style.clock, index, x, y, s, seed };
-      const moving = drawBuilding(addFixture(y), {
-        ...building,
-        r,
+      const moving = drawLot(addFixture(y), place, {
+        era,
+        age,
+        clock: style.clock,
+        index,
         extra,
-        snow,
+        season,
+        view,
       });
       if (moving.smoke) {
         const g = addFixture(y + 0.01);
@@ -1048,9 +1052,22 @@ export function createWorld(app, terrain) {
     fear = moodOf(faith.reputation) === "bad";
     reputation = faith.reputation;
     let rebuilt = false;
+    // 町を作り直すのは、見えている都市だけ。1フレームに使う時間を区切り、残りは次のフレームに回す
+    // （見えていない都市は、空の部品にしておき、見えたときに作る）
+    const seen = viewRect();
+    const started = performance.now();
     towns.forEach((part, i) => {
       const k = townKey(i, part);
       if (pieces[i]?.key === k) return;
+      const box = townBox(part.site);
+      if (!intersects(box, seen)) {
+        if (pieces[i]?.key === `later ${k}`) return;
+        destroyPiece(pieces[i]);
+        pieces[i] = newPiece(`later ${k}`, box);
+        rebuilt = true;
+        return;
+      }
+      if (pieces[i] && performance.now() - started > WORLD.town.budgetMs) return;
       destroyPiece(pieces[i]);
       pieces[i] = buildTown(i, part, k);
       rebuilt = true;

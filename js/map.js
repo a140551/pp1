@@ -113,19 +113,103 @@ function segmentDistance([u, v], [au, av], [bu, bv]) {
   return Math.hypot(pu - du * t, pv - dv * t);
 }
 
-// 区画: 都市の中心から外へ、ひまわりの種の並び方で置く（中心に近い順。川と海の上には置かない）。
-// r は中心からの距離（広がりを 1 とする）、seed は区画ごとの乱数（建物の形の違いに使う）
-function makeLots(site, random) {
-  const lots = [];
-  for (let k = 0; lots.length < site.lots && k < site.lots * 3; k++) {
+// 区画の乱数の種（区画ごとの seed）を、前の並べ方と同じ数だけ乱数から取る
+// （乱数を使う回数を変えると、あとで作る都市や畑の場所まで変わってしまうため）
+function lotSeeds(site, random) {
+  const seeds = [];
+  for (let k = 0; seeds.length < site.lots && k < site.lots * 3; k++) {
     const r = 0.95 * Math.sqrt((k + 0.5) / site.lots);
     const angle = k * GOLDEN_ANGLE;
     const u = site.u + r * site.rx * Math.cos(angle);
     const v = site.v + r * site.ry * Math.sin(angle);
     if (riverGap(u, v) < 0.015 || !isLand(u, v, 0.02)) continue;
-    lots.push({ u, v, r, seed: random() });
+    seeds.push(random());
   }
-  return lots;
+  return seeds;
+}
+
+// 世界の座標 x・y と、アイソメの地面の向き U・V（U = y + x/2、V = y − x/2）の行き来
+function isoOf(u, v) {
+  const x = u * REGION.width;
+  const y = v * REGION.height;
+  return [y + x / 2, y - x / 2];
+}
+function mapOfIso(U, V) {
+  return [(U - V) / REGION.width, (U + V) / 2 / REGION.height];
+}
+
+// 区画: 都市のまんなかを中心に、アイソメの向き（U・V）にそろえた街区を格子に並べ、
+// 街区の縁に、通りに面した区画を並べる（アイソメの見本の町の作り方）。まんなかの街区は
+// 1つの大きな区画（広場の大きな建物）にする。中心に近い順に、site.lots 個まで。
+// 川と海にかかる区画は使わない。
+// 区画は { u, v（まんなか）, r（中心からの距離。広がりを 1 とする）, seed, rect（まんなかから見た
+// 区画の四角 [U0, V0, U1, V1]。世界の座標の大きさ）, block（街区の番号 [i, j]）, main（まんなかの街区か） }
+function makeLots(site, random) {
+  const seeds = lotSeeds(site, random);
+  const T = WORLD.town;
+  const B = T.block;
+  const sw = T.street / 2;
+  const [cu, cv] = isoOf(site.u, site.v);
+  const pick = makeRandom(Math.floor((site.u * 7919 + site.v * 104729) * 1e4));
+  const reach = Math.ceil((site.rx * REGION.width) / B) + 1;
+  const wet = (U, V, margin) => {
+    const [u, v] = mapOfIso(U, V);
+    return riverGap(u, v) < margin || !isLand(u, v, 0.012);
+  };
+  const lots = [];
+  const add = (U0, V0, U1, V1, block, main = false) => {
+    const Um = (U0 + U1) / 2;
+    const Vm = (V0 + V1) / 2;
+    const corners = [
+      [U0, V0],
+      [U1, V0],
+      [U1, V1],
+      [U0, V1],
+    ];
+    if (wet(Um, Vm, 0.015) || corners.some(([a, b]) => wet(a, b, 0.006))) {
+      return;
+    }
+    const [u, v] = mapOfIso(Um, Vm);
+    const r = main ? 0 : siteDistance(site, u, v);
+    if (r > T.reach) return;
+    const rect = [U0 - Um, V0 - Vm, U1 - Um, V1 - Vm];
+    lots.push({ u, v, r, rect, block, main });
+  };
+  for (let i = -reach; i <= reach; i++) {
+    for (let j = -reach; j <= reach; j++) {
+      const u0 = cu - B / 2 + i * B + sw;
+      const v0 = cv - B / 2 + j * B + sw;
+      const u1 = u0 + B - sw * 2;
+      const v1 = v0 + B - sw * 2;
+      if (i === 0 && j === 0) {
+        add(u0 + 1, v0 + 1, u1 - 1, v1 - 1, [0, 0], true);
+        continue;
+      }
+      // 街区の縁: 手前と奥の辺は U の向きに、左右の辺は V の向きに並べる
+      const depth = T.depth;
+      const [wmin, wmax] = T.width;
+      const width = () => wmin + (wmax - wmin) * pick();
+      for (const side of [0, 1]) {
+        for (let u = u0; u < u1 - wmin; ) {
+          const w = Math.min(width(), u1 - u);
+          if (side === 0) add(u, v1 - depth, u + w, v1, [i, j]);
+          else add(u, v0, u + w, v0 + depth, [i, j]);
+          u += w;
+        }
+        for (let v = v0 + depth; v < v1 - depth - wmin * 0.6; ) {
+          const w = Math.min(width(), v1 - depth - v);
+          if (side === 0) add(u1 - depth, v, u1, v + w, [i, j]);
+          else add(u0, v, u0 + depth, v + w, [i, j]);
+          v += w;
+        }
+      }
+    }
+  }
+  lots.sort((a, b) => a.r - b.r);
+  return lots.slice(0, site.lots).map((lot, k) => ({
+    ...lot,
+    seed: seeds[k] ?? pick(),
+  }));
 }
 
 // 焚き火と小屋のころの野営地: まんなかの焚き火を囲んで、小屋を輪に並べる。

@@ -43,7 +43,7 @@ export const CONFIG = {
       length: 4800,
       look: 1,
       population: 1500,
-      buildings: [6, 36],
+      buildings: [12, 90],
       institutions: [
         {
           name: "私有財産",
@@ -73,7 +73,7 @@ export const CONFIG = {
       length: 960,
       look: 2,
       population: 8000,
-      buildings: [30, 60],
+      buildings: [90, 180],
       institutions: [
         {
           name: "私有財産",
@@ -103,7 +103,7 @@ export const CONFIG = {
       length: 336,
       look: 2,
       population: 30000,
-      buildings: [48, 84],
+      buildings: [140, 250],
       institutions: [
         {
           name: "私有財産",
@@ -129,7 +129,7 @@ export const CONFIG = {
       length: 144,
       look: 3,
       population: 150000,
-      buildings: [24, 64],
+      buildings: [90, 200],
       institutions: [
         {
           name: "私的所有権",
@@ -151,7 +151,7 @@ export const CONFIG = {
       length: 72,
       look: 4,
       population: 600000,
-      buildings: [30, 60],
+      buildings: [90, 180],
       institutions: [
         {
           name: "私的所有権",
@@ -178,8 +178,8 @@ export const CONFIG = {
       length: 96,
       look: 4,
       populationPerYear: 10000,
-      buildings: [60],
-      buildingsPerYear: 0.15,
+      buildings: [200],
+      buildingsPerYear: 0.3,
       institutions: [
         {
           name: "共有財産",
@@ -1315,7 +1315,7 @@ export const CONFIG = {
       reach: 0.45, // 道の先から都市のまんなかまで
       spacing: 0.85, // 都市どうしの間隔（地図の座標）
       size: [0.075, 0.1], // 広がりの半径 rx（ry はこの 0.88 倍）
-      lots: 40, // 建物を建てる区画の数
+      lots: 110, // 建物を建てる区画の数
       weight: [0.3, 0.6], // はじまりの土地の建物の数に掛ける割合
       clearing: 2.3, // 木を生やさない広がり（都市の広がりを 1 とする。畑も入る）
       fields: 12, // 畑の数（都市のまわりに輪に並べる）
@@ -1451,11 +1451,22 @@ export const CONFIG = {
     // lots は建物を建てる区画の数、weight は建物の数を都市に分ける割合。
     // 大地の見た目が焚き火と小屋のころは1つ目だけ、村のころは2つ目まで、都市から3つとも使う
     sites: [
-      { u: 0.4, v: 0.5, rx: 0.1, ry: 0.09, lots: 36, weight: 0.45 },
-      { u: 0.76, v: 0.34, rx: 0.09, ry: 0.08, lots: 32, weight: 0.32 },
-      { u: 0.24, v: 0.22, rx: 0.08, ry: 0.07, lots: 28, weight: 0.23 },
+      { u: 0.4, v: 0.5, rx: 0.1, ry: 0.09, lots: 120, weight: 0.45 },
+      { u: 0.76, v: 0.34, rx: 0.09, ry: 0.08, lots: 100, weight: 0.32 },
+      { u: 0.24, v: 0.22, rx: 0.08, ry: 0.07, lots: 90, weight: 0.23 },
     ],
     buildingScale: 1.25, // 建物の大きさ（木の大きさを 1 とする）
+    // アイソメの町: 区画の並べ方（大きさは世界の座標）と、建物の形の大きさ
+    town: {
+      scale: 2, // アイソメの見本の建物の形を何倍にして建てるか
+      block: 68, // 街区の1辺（通りを含む）
+      street: 5, // 通りの幅
+      depth: 18, // 通りに面した区画の奥行き
+      width: [14, 20], // 通りに面した区画の幅（いちばん狭い, 広い）
+      reach: 1.15, // 区画を置く広がり（都市の広がりを 1 とする）
+      flat: [1.05, 0.55], // 地面を平らにならす広がり（都市の広がりを 1 とする）と、まわりへなじませる幅
+      budgetMs: 12, // 町を作り直すのに、1フレームに使ってよい時間（ミリ秒）
+    },
     campRadius: 0.55, // 焚き火と小屋のころの、小屋の輪の大きさ（都市の広がりを 1 とする）
     campHuts: 8, // 野営地の小屋の数（先史時代の建物の数の上限）
     // 季節が速すぎて見えないときに止める季節（季節のめぐりの進み具合。0 が春の初め、0.375 は夏のまんなか）
