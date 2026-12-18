@@ -19,8 +19,8 @@ function screenArea(view, act) {
     view,
     place,
     center,
-    rx: view.toWorld(place.u + place.rx, place.v).x - center.x,
-    ry: view.toWorld(place.u, place.v + place.ry).y - center.y,
+    rx: view.flat(place.u + place.rx, place.v).x - view.flat(place.u, place.v).x,
+    ry: view.flat(place.u, place.v + place.ry).y - view.flat(place.u, place.v).y,
     s: view.size(place.v),
   };
 }
