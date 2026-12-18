@@ -99,12 +99,12 @@ export function isLand(u, v, margin = 0) {
 // ----- 都市 -----
 
 // 都市の中心からの距離（広がりの半径を 1 とする）
-function siteDistance(site, u, v) {
+export function siteDistance(site, u, v) {
   return Math.hypot((u - site.u) / site.rx, (v - site.v) / site.ry);
 }
 
 // 点 [u, v] から線分 a–b までの距離（上下は、見た目に合わせて 1.5 倍に数える）
-function segmentDistance([u, v], [au, av], [bu, bv]) {
+export function segmentDistance([u, v], [au, av], [bu, bv]) {
   const du = bu - au;
   const dv = (bv - av) * 1.5;
   const pu = u - au;
@@ -858,7 +858,7 @@ export function routePoint(route, t) {
 // ----- 町 -----
 
 // 畑 field の上か（まわりの少しのすき間も含める）
-function onField(field, u, v) {
+export function onField(field, u, v) {
   const { u0, u1, v0, v1 } = field.box;
   return u > u0 && u < u1 && v > v0 && v < v1;
 }

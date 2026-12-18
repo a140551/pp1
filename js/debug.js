@@ -107,9 +107,9 @@ export function createDebug(app, records) {
     say(`「${next.tech.name}」を発明した直後（${yearText(next.at)}）へ飛んだ`);
   }
 
-  // 今の年のその季節のまんなかへ飛ぶ。季節の色が止まらないよう、倍率を1倍にする
+  // 今の年のその季節のまんなかの日の正午へ飛ぶ（昼の見え方で確かめる）。季節の色が止まらないよう、倍率を1倍にする
   function toSeason({ name, day }) {
-    const year = Math.floor(current().year) + day / 365;
+    const year = Math.floor(current().year) + (day + 0.5) / 365;
     jumpTo(year, 1);
     say(`${yearText(year)}の${name}へ飛んだ（倍率 1倍）`);
   }

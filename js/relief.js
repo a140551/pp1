@@ -9,7 +9,9 @@
 // 細かな起伏は、世界の乱数の種と場所だけで決まる（見る場所や順番で変わらない）
 import { CONFIG } from "./config.js";
 import {
+  LINKS,
   RIVERS,
+  ROADS,
   allSites,
   isOpenLand,
   nearLink,
@@ -227,9 +229,44 @@ export function makeRelief(terrain) {
     return pad.level;
   }
 
+  // ----- 峠: 都市のあいだの道の下では山を低くする（道が山の頂を越えないように） -----
+  const [passIn, passFade, passDepth] = RELIEF.pass;
+  const passes = [...ROADS, ...LINKS].map(({ a, b }) => {
+    const ax = a[0] * W;
+    const ay = a[1] * H;
+    const bx = b[0] * W;
+    const by = b[1] * H;
+    const r = passIn + passFade;
+    return {
+      ax,
+      ay,
+      bx,
+      by,
+      box: [Math.min(ax, bx) - r, Math.min(ay, by) - r, Math.max(ax, bx) + r, Math.max(ay, by) + r],
+    };
+  });
+  function passWeight(x, y) {
+    let w = 0;
+    for (const p of passes) {
+      const [x0, y0, x1, y1] = p.box;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const dx = p.bx - p.ax;
+      const dy = p.by - p.ay;
+      const t = clamp01(((x - p.ax) * dx + (y - p.ay) * dy) / (dx * dx + dy * dy || 1));
+      const d = Math.hypot(x - p.ax - dx * t, y - p.ay - dy * t);
+      w = Math.max(w, 1 - smooth((d - passIn) / passFade));
+    }
+    return w;
+  }
+
   function base(x, y, sd, cell = RELIEF.cell) {
     const b = rawBase(x, y, sd, cell);
     if (sd < 0) return b;
+    if (b.m > 0) {
+      const cut = b.m * passDepth * passWeight(x, y);
+      b.h -= cut;
+      b.m -= cut;
+    }
     for (const pad of pads) {
       const [x0, y0, x1, y1] = pad.box;
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;

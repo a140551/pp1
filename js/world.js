@@ -26,6 +26,7 @@ import {
   townsAt,
 } from "./map.js";
 import { isoTreesIn, natureOf } from "./planet.js";
+import { makeUrban } from "./urban.js";
 import { makeRelief } from "./relief.js";
 import { createGround } from "./ground.js";
 import {
@@ -97,6 +98,7 @@ const INDUSTRY = 3; // 工場（神殿は大聖堂になる）
 const MODERN = 4; // ビル
 
 // 時代の番号（config の eras の順）
+const CONTEMPORARY = 5; // 現代（市街地が畑に代わる）
 const FUTURE = 6; // 未来（宇宙港）
 const MACHINES = WORLD.machines;
 
@@ -231,7 +233,9 @@ export function createWorld(app, terrain) {
   scenery.peaks = [];
   // アイソメの大地の木（地面の高さで持ち上げる前の場所で、区画ごとに探す）
   const treeSource = makeTreeSource(terrain);
-  const iso = createGround(app, relief, terrain.seed, treeSource);
+  // 市街地（近代から。平野に街区の格子を広げる）
+  const urban = makeUrban(terrain, relief.heightAt);
+  const iso = createGround(app, relief, terrain.seed, treeSource, urban);
   for (const tree of scenery.trees) tree.y -= liftXY(tree.x, tree.y);
   // はじまりの土地の地面のまだら（季節の色を掛ける）・乾いた草・岩肌（どちらも一度だけ絵にしたもの）
   const { ground, dry, rocks } = makeGround(app.renderer, scenery);
@@ -261,7 +265,7 @@ export function createWorld(app, terrain) {
   // 近代になったら earth.js がここに足す）
   const group = (...items) => {
     const c = new PIXI.Container();
-    c.addChild(...items);
+    if (items.length > 0) c.addChild(...items);
     return c;
   };
   const seaGroup = group(continent.deep, continent.sea); // 海
@@ -269,6 +273,7 @@ export function createWorld(app, terrain) {
   const dryGroup = group(continent.dry, dry); // 乾いた草（雪が積もると隠す）
   const rocksGroup = group(continent.rocks, rocks); // 岩肌
   const sandGroup = group(continent.sand); // 砂浜
+  const cityGroup = group(); // 遠くから見るときの市街地（近代から earth.js が描く）
   const peaksGroup = group(continent.peaks); // 遠くから見るときの山
   // 陸の地面（陸の形で型抜きし、海の上には描かない）
   const soil = new PIXI.Container();
@@ -277,6 +282,7 @@ export function createWorld(app, terrain) {
     dryGroup,
     rocksGroup,
     continent.forests,
+    cityGroup,
     continent.mask,
   );
   soil.mask = continent.mask;
@@ -456,18 +462,23 @@ export function createWorld(app, terrain) {
   }
 
   // 町の動かないものの入れ物を、カメラの倍率 scale に合う細かさの絵にする（倍率が大きく変わったら
-  // 描き直す）。絵の大きさは、config の town.cacheMax 点まで
-  function cacheTown(piece, scale) {
+  // 描き直す）。絵の大きさは、config の town.cacheMax 点まで。
+  // again が false なら、もう絵にしてある町は描き直さない（描き直しは重いので、1フレームに1つまで）。
+  // 描き直したら true を返す
+  function cacheTown(piece, scale, again = true) {
     const { layer } = piece;
-    if (!layer || !layer.visible) return;
+    if (!layer || !layer.visible) return false;
     const dpr = app.renderer.resolution;
     const size = piece.layerSize || 1;
     const want = Math.min(scale * dpr * WORLD.town.cacheSharp, WORLD.town.cacheMax / size);
     const ratio = piece.cacheRes ? want / piece.cacheRes : 0;
-    if (ratio > 0.7 && ratio < 1.5) return;
+    if (ratio > 0.7 && ratio < 1.5) return false;
+    if (piece.cacheRes && !again) return false;
     if (piece.cacheRes) layer.cacheAsTexture(false);
     layer.cacheAsTexture({ resolution: want, antialias: true });
+    const redone = Boolean(piece.cacheRes);
     piece.cacheRes = want;
+    return redone;
   }
 
   // 都市 site の町の広がり（世界の座標）。高い建物の分、上に広くとる
@@ -637,7 +648,8 @@ export function createWorld(app, terrain) {
       addCampfire(site);
     }
     if (era === CITY) {
-      drawTownWall(addFixture, site, places, roadsNow, { age, view });
+      // 城を建てたら、そのまわりの木を除く円を覚えておく
+      piece.clearing = drawTownWall(addFixture, site, places, roadsNow, { age, view, castle: i === 0 });
     }
     if (style.mill) addMachine(site, i, "windmill");
     if (style.port && i === 0) addMachine(site, i, "spaceport");
@@ -802,11 +814,28 @@ export function createWorld(app, terrain) {
     return true;
   }
 
+  // 町 towns（map.js の townsAt）から、時代 age の市街地にかかる畑を除いたもの（現代からは市街地が畑に代わる）
+  function withoutUrbanFields(towns, age) {
+    const covered = ([u, v]) => urban.covered(u * REGION.width, v * REGION.height, age);
+    return towns.map((part) => {
+      const fields = part.fields.filter((field) => {
+        const n = field.points.length;
+        const middle = [
+          field.points.reduce((sum, p) => sum + p[0], 0) / n,
+          field.points.reduce((sum, p) => sum + p[1], 0) / n,
+        ];
+        return !covered(middle) && !field.points.some(covered);
+      });
+      return { ...part, fields };
+    });
+  }
+
   // ----- 地球 -----
 
   // 地球の世界地図と丸い地球を作る（近代に入ったとき、一度だけ）
   function startEarth() {
-    earth = createEarth(app.renderer, terrain, {
+    earth = createEarth(app.renderer, terrain, urban, {
+      city: cityGroup,
       sea: seaGroup,
       mask: continent.mask,
       ground: groundGroup,
@@ -904,6 +933,8 @@ export function createWorld(app, terrain) {
       earthDone = earth.build();
       bakeDirty = true;
     }
+    // 遠くから見るときの市街地（描き終えたら、丸い地球の表面も描き直す）
+    if (earth.paintCities(civ.current.era)) bakeDirty = true;
     globeShown = round ? globeShare(scale) : 0;
     globeAlpha = globeShown;
     scene.visible = globeShown < 0.999;
@@ -1095,6 +1126,8 @@ export function createWorld(app, terrain) {
     const towns = townsAt(civ);
     const roads = roadsAt(civ);
     roadsNow = roads;
+    // 市街地は、今ある都市のまわりに広げる
+    urban.setCities(cityCount(civ), overseasCount(civ));
     // 畑と道と橋
     const { rain, flood } = CONFIG.interventions.types;
     const wet = actsWithin(acts, "rain", year, rain.wet);
@@ -1111,7 +1144,7 @@ export function createWorld(app, terrain) {
         look,
         era,
         age,
-        towns,
+        age >= CONTEMPORARY ? withoutUrbanFields(towns, age) : towns,
         wet,
         rich,
         roads,
@@ -1176,7 +1209,8 @@ export function createWorld(app, terrain) {
     iso.trees.alpha = isoAlpha;
     iso.trees.visible = iso.view.visible;
     if (iso.view.visible && scene.visible) {
-      iso.update({ rect, scale, extent, progress, rate, look: era });
+      iso.setClearings(pieces.flatMap((piece) => (piece?.clearing ? [piece.clearing] : [])));
+      iso.update({ rect, scale, extent, progress, rate, look: era, age });
     }
     const close = scale >= WORLD.continent.live;
     const shown = pieces.map((piece) => intersects(piece.box, rect));
@@ -1189,7 +1223,11 @@ export function createWorld(app, terrain) {
         person.g.visible = live && shown[person.town];
       }
     }
-    for (const piece of pieces) cacheTown(piece, scale);
+    // 倍率が変わったときの町の絵の描き直しは、1フレームに1つずつ（はじめて絵にする町は、すぐ）
+    let redone = false;
+    for (const piece of pieces) {
+      if (piece && cacheTown(piece, scale, !redone)) redone = true;
+    }
     updateEarth({ nowMs, year, sun, civ, towns, rect, scale, detail });
     if (scene.visible) animate({ nowMs, acts, rect, year, rate });
   }

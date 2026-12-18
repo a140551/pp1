@@ -9,7 +9,7 @@ import { tree as isoTree } from "./iso-trees.js";
 import * as B from "./iso-build.js";
 import * as B2 from "./iso-build2.js";
 import * as X from "./iso-extra.js";
-import { riverGap, isLand } from "./map.js";
+import { riverGap, isLand, onField, siteDistance } from "./map.js";
 
 const WORLD = CONFIG.world;
 const REGION = WORLD.region;
@@ -424,9 +424,11 @@ function mapPoint(U, V) {
 // 道が壁を横切る所は門の塔（道をまたぐアーチの通路）、角と、ところどころに丸い塔。
 // 川と海の上には壁を建てず、両岸が陸の川の切れ目は、水の上をまたぐ水門で閉じる。
 // 古代は日干しれんがの低い壁（門の塔はなく、道の所をあける）。
+// 中世の、はじまりの土地の1つ目の都市（castle が true）は、壁の外に城を建てる（アイソメの見本と同じ）。
+// 城を建てたら、木を除く円 { x, y, r }（世界の座標）を返す（ほかは null）。
 // add(depth) は、重ねる順 depth の新しい部品（Graphics）を返す。roads は今ある道（map.js の roadsAt）
-export function drawTownWall(add, site, places, roads, { age, view }) {
-  if (places.length === 0) return;
+export function drawTownWall(add, site, places, roads, { age, view, castle = false }) {
+  if (places.length === 0) return null;
   const W = TOWN.wall;
   const ancient = age <= ANCIENT;
   const stone = ancient ? W.mud : W.stone;
@@ -575,6 +577,74 @@ export function drawTownWall(add, site, places, roads, { age, view }) {
       });
     }
   }
+  if (!castle || age !== MEDIEVAL) return null;
+  const spot = castleSpot(site, ring, roads, heightAt);
+  if (!spot) return null;
+  const [U, V] = spot;
+  const R = W.castle.size * K;
+  piece(U, V, [U + R, V + R], (g) => B.castle(g, 0, 0, 0));
+  return { x: U - V, y: (U + V) / 2, r: R * W.castle.clear };
+}
+
+// 点 p から線分 a–b までの距離（U・V の座標）
+function segmentGap([pu, pv], [au, av], [bu, bv]) {
+  const du = bu - au;
+  const dv = bv - av;
+  const t = Math.max(0, Math.min(1, ((pu - au) * du + (pv - av) * dv) / (du * du + dv * dv || 1)));
+  return Math.hypot(pu - (au + du * t), pv - (av + dv * t));
+}
+
+// 城を建てる所（U・V のまんなか）: 城壁 ring の4つの辺の外側に沿って候補を並べ、
+// 乾いた平らな所で、畑と道にかからないもののうち、都市にいちばん近い所（画面の右の辺を少し選びやすくする）。
+// なければ null
+function castleSpot(site, ring, roads, heightAt) {
+  const C = TOWN.wall.castle;
+  const R = C.size * K; // 城の広がりの半分（世界の座標）
+  const d = R + C.gap * K; // 壁から城のまんなかまで
+  const [top, right, front, left] = ring; // 壁の四隅（−U−V・+U−V・+U+V・−U+V）
+  // 辺ごとの [始まり, 終わり, 外への向き, 選びにくさ]（奥の右・手前の右・手前の左・奥の左の辺）
+  const sides = [
+    [top, right, [0, -1], 0],
+    [right, front, [1, 0], 0.1],
+    [front, left, [0, 1], 0.3],
+    [left, top, [-1, 0], 0.3],
+  ];
+  const spots = [];
+  for (const [a, b, [ou, ov], cost] of sides) {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = Math.max(1, Math.floor((length - 2 * R) / (R / 2)));
+    for (let k = 0; k <= n; k++) {
+      const t = (R + ((length - 2 * R) * k) / n) / length;
+      const U = a[0] + (b[0] - a[0]) * t + ou * d;
+      const V = a[1] + (b[1] - a[1]) * t + ov * d;
+      const [u, v] = mapPoint(U, V);
+      spots.push({ at: [U, V], score: siteDistance(site, u, v) + cost });
+    }
+  }
+  spots.sort((p, q) => p.score - q.score);
+  const toUV = ([u, v]) => [v * REGION.height + (u * REGION.width) / 2, v * REGION.height - (u * REGION.width) / 2];
+  const lines = roads.map((road) => [toUV(road.a), toUV(road.b)]);
+  const fits = ([U, V]) => {
+    const points = [
+      [U, V],
+      [U - R, V - R],
+      [U + R, V - R],
+      [U + R, V + R],
+      [U - R, V + R],
+    ];
+    if (!points.every(([a, b]) => dry(a, b))) return false;
+    const [u, v] = mapPoint(U, V);
+    if (siteDistance(site, u, v) > C.reach) return false;
+    const onFarm = ([a, b]) => {
+      const [p, q] = mapPoint(a, b);
+      return site.fields.some((field) => onField(field, p, q));
+    };
+    if (points.some(onFarm)) return false;
+    if (lines.some(([a, b]) => segmentGap([U, V], a, b) < R + C.road * K)) return false;
+    const hs = points.map(([a, b]) => heightAt(a, b));
+    return Math.max(...hs) - Math.min(...hs) <= C.slope;
+  };
+  return spots.find((spot) => fits(spot.at))?.at ?? null;
 }
 
 // 雪の量 snow から、建物の形に渡す季節の名前（雪があれば冬）

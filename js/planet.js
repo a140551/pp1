@@ -21,6 +21,7 @@ const TERRAIN = WORLD.terrain;
 const CONTINENT = WORLD.continent;
 const EARTH = WORLD.earth;
 const ASPECT = REGION.width / REGION.height; // 左右の 1 が、上下の何倍の長さか
+const CITY_LOOK = 2; // 都市の大地の見た目（道ができる）
 const LAST_LOOK = Math.max(...CONFIG.eras.map((era) => era.look)); // いちばん進んだ大地の見た目
 
 // 種 seed と格子の点 (i, j) と番号 k から決まる 0〜1 の数
@@ -567,6 +568,8 @@ export function isoTreesIn(terrain, rect, stride = 1) {
             break;
           }
         }
+        // 大陸の道（都市の見た目から）の上にも生やさない
+        if (nearLink(u, v)) cleared = Math.min(cleared, CITY_LOOK);
       }
       const k = h(4);
       const conifer = e > levels.highland;
