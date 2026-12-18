@@ -75,6 +75,7 @@ import {
   drawLotRuin,
   drawStreets,
   campPlace,
+  drawBlockTrees,
   drawCampGround,
   drawTownWall,
   lotDepth,
@@ -434,7 +435,9 @@ export function createWorld(app, terrain) {
       key,
       box,
       shown: true,
-      items: [], // 置いたもの（すべて）
+      items: [], // things に置いたもの
+      layer: null, // 町の動かないもの（建物・城壁・通り・木）をまとめて、絵として覚えておく入れ物
+      cacheRes: 0, // layer を絵にした細かさ
       fire: null, // 焚き火の炎
       smokes: [], // 煙突の煙
       beacons: [], // ビルの上の赤い灯
@@ -449,6 +452,22 @@ export function createWorld(app, terrain) {
   function destroyPiece(piece) {
     if (!piece) return;
     for (const g of piece.items) g.destroy();
+    piece.layer?.destroy({ children: true });
+  }
+
+  // 町の動かないものの入れ物を、カメラの倍率 scale に合う細かさの絵にする（倍率が大きく変わったら
+  // 描き直す）。絵の大きさは、config の town.cacheMax 点まで
+  function cacheTown(piece, scale) {
+    const { layer } = piece;
+    if (!layer || !layer.visible) return;
+    const dpr = app.renderer.resolution;
+    const size = piece.layerSize || 1;
+    const want = Math.min(scale * dpr * WORLD.town.cacheSharp, WORLD.town.cacheMax / size);
+    const ratio = piece.cacheRes ? want / piece.cacheRes : 0;
+    if (ratio > 0.7 && ratio < 1.5) return;
+    if (piece.cacheRes) layer.cacheAsTexture(false);
+    layer.cacheAsTexture({ resolution: want, antialias: true });
+    piece.cacheRes = want;
   }
 
   // 都市 site の町の広がり（世界の座標）。高い建物の分、上に広くとる
@@ -465,8 +484,22 @@ export function createWorld(app, terrain) {
     };
   }
 
-  // 動かないものを1つ、今作っている部品に置く。z は足もとの高さ（手前ほど大きく、あとに描かれる）
+  // 動かないものを1つ、今作っている部品に置く。z は足もとの高さ（手前ほど大きく、あとに描かれる）。
+  // 町を作っているあいだは、町の入れ物（絵として覚えておく）に置く
   function addFixture(z) {
+    const g = new PIXI.Graphics();
+    g.zIndex = z;
+    if (current.layer) {
+      current.layer.addChild(g);
+    } else {
+      things.addChild(g);
+      current.items.push(g);
+    }
+    return g;
+  }
+
+  // 毎フレーム描き直すもの（炎・煙・灯・時計の針・羽根・ロケット・神殿の光）を1つ置く
+  function addMoving(z) {
     const g = new PIXI.Graphics();
     g.zIndex = z;
     things.addChild(g);
@@ -480,8 +513,8 @@ export function createWorld(app, terrain) {
     const { x, y } = view.toWorld(site.u, site.v);
     const s = WORLD.town.scale * 10;
     drawCampfire(addFixture(y), { x, y, s });
-    current.fire = { g: addFixture(y + 0.01), x, y, s };
-    current.smokes.push({ g: addFixture(y + 0.02), x, y: y - s * 0.5, s: s * 1.6, seed: 0.37 });
+    current.fire = { g: addMoving(y + 0.01), x, y, s };
+    current.smokes.push({ g: addMoving(y + 0.02), x, y: y - s * 0.5, s: s * 1.6, seed: 0.37 });
   }
 
   // 城壁: 都市を輪で囲み、道が出ていく所に門をあける。
@@ -554,7 +587,7 @@ export function createWorld(app, terrain) {
     const { x, y } = view.toWorld(place.u, place.v);
     const s = buildingSize();
     const g = addFixture(y);
-    const glow = addFixture(y + 0.02);
+    const glow = addMoving(y + 0.02);
     glow.blendMode = "add";
     const seed = place.seed ?? 0.5; // 町の手前の大聖堂は区画ではないので、決まった値
     drawTemple(g, glow, { era, x, y, s, seed, snow, abandoned: fear });
@@ -569,7 +602,7 @@ export function createWorld(app, terrain) {
     const { x, y } = view.toWorld(au, av);
     const s = buildingSize();
     const flame = drawAltar(addFixture(y), { x, y, s, snow });
-    current.altars.push({ g: addFixture(y + 0.01), ...flame });
+    current.altars.push({ g: addMoving(y + 0.01), ...flame });
   }
 
   // 町の i 番目の都市 part（map.js の townsAt の1つ）の部品の目印。
@@ -596,6 +629,8 @@ export function createWorld(app, terrain) {
     const { site, places, extra } = part;
     const piece = newPiece(key, townBox(site));
     current = piece;
+    piece.layer = new PIXI.Container();
+    piece.layer.sortableChildren = true;
     const homeTown = i < homeCount;
     if (era === HUNTING) {
       drawCampGround(addFixture, site, { view, count: part.places.length });
@@ -613,6 +648,7 @@ export function createWorld(app, terrain) {
     // 通りと広場（地面の上。建物より先に描く）
     drawStreets(addFixture(-1e7), site, places, { era, age, view });
     const season = seasonName(snow);
+    drawBlockTrees(addFixture, site, places, { era, age, view, season });
     places.forEach((lot, index) => {
       if (lot === temple && !ruins.has(lot)) return;
       // 狩りの時代は、区画のかわりに焚き火を囲む輪にテントを張る
@@ -635,18 +671,24 @@ export function createWorld(app, terrain) {
         view,
       });
       if (moving.smoke) {
-        const g = addFixture(y + 0.01);
+        const g = addMoving(y + 0.01);
         piece.smokes.push({ g, ...moving.smoke, s, seed });
       }
       if (moving.beacon) {
-        const g = addFixture(y + 0.01);
+        const g = addMoving(y + 0.01);
         drawBeacon(g, { ...moving.beacon, s });
         piece.beacons.push({ g, seed });
       }
       if (moving.clock) {
-        piece.clocks.push({ g: addFixture(y + 0.01), ...moving.clock });
+        piece.clocks.push({ g: addMoving(y + 0.01), ...moving.clock });
       }
     });
+    // 町の入れ物は、町のいちばん奥の高さで重ねる（人と動くものは、その上に描く）
+    const bounds = piece.layer.getLocalBounds();
+    piece.layer.zIndex = bounds.y;
+    piece.layerSize = Math.max(bounds.width, bounds.height);
+    things.addChild(piece.layer);
+    current = null;
     return piece;
   }
 
@@ -660,10 +702,10 @@ export function createWorld(app, terrain) {
     const { x, y } = view.toWorld(spot.u, spot.v);
     if (kind === "windmill") {
       const { sails } = drawWindmill(addFixture(y), { x, y, s, snow });
-      current.sails.push({ g: addFixture(y + 0.01), ...sails, seed });
+      current.sails.push({ g: addMoving(y + 0.01), ...sails, seed });
     } else {
       const { rocket } = drawSpaceport(addFixture(y), { x, y, s, snow });
-      current.rockets.push({ g: addFixture(y + 0.01), ...rocket, s, seed });
+      current.rockets.push({ g: addMoving(y + 0.01), ...rocket, s, seed });
     }
   }
 
@@ -733,6 +775,7 @@ export function createWorld(app, terrain) {
   function showPiece(piece, shown) {
     piece.shown = shown;
     for (const g of piece.items) g.visible = shown;
+    if (piece.layer) piece.layer.visible = shown;
     for (const smoke of piece.smokes) smoke.g.visible = shown && live;
   }
 
@@ -1146,6 +1189,7 @@ export function createWorld(app, terrain) {
         person.g.visible = live && shown[person.town];
       }
     }
+    for (const piece of pieces) cacheTown(piece, scale);
     updateEarth({ nowMs, year, sun, civ, towns, rect, scale, detail });
     if (scene.visible) animate({ nowMs, acts, rect, year, rate });
   }

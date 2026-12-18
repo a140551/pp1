@@ -4,7 +4,8 @@
 // 区画の場所（地面の高さの分だけ持ち上げた所）に置く。形の乱数は区画の seed から決めるので、
 // 開くたびに同じ形になる
 import { CONFIG } from "./config.js";
-import { P, seed as seedIso, rnd, pick, circUV, fp } from "./iso.js";
+import { P, seed as seedIso, rnd, rr, pick, circUV, fp } from "./iso.js";
+import { tree as isoTree } from "./iso-trees.js";
 import * as B from "./iso-build.js";
 import * as B2 from "./iso-build2.js";
 import * as X from "./iso-extra.js";
@@ -97,7 +98,7 @@ function ancientLot(g, place, rect, index) {
 }
 
 // 中世・近世: 通りに面した家（中世は木組みと石、近世はしっくい・れんが）と、宿屋・鍛冶屋・
-// ギルドホール・段のある破風の家。まんなかは、中世は城、近世は時計塔のある市庁舎
+// ギルドホール・段のある破風の家。まんなかは、中世は尖塔のある教会、近世は時計塔のある市庁舎
 function townLot(g, place, rect, b, out) {
   const { age, clock, index } = b;
   const [u0, v0, u1, v1] = rect;
@@ -106,7 +107,8 @@ function townLot(g, place, rect, b, out) {
   const medieval = age === MEDIEVAL;
   if (place.main) {
     if (medieval) {
-      B.castle(g, mu, mv, 0, Math.min(u1 - u0, v1 - v0) / 40);
+      // 尖塔のある教会（奥の半分。手前は広場）
+      B.church(g, u0 + 3, v0 + 6, u1 - 2, v1 - 10, 0, 0xd8cfbe, true);
       return;
     }
     // 市庁舎（手前の半分）と、奥の市場の屋台
@@ -337,6 +339,41 @@ export function drawStreets(g, site, places, { era, age, view }) {
   }
 }
 
+// ----- 街区の中庭の木 -----
+
+// 中世から近代までの都市の、建物のある街区の中庭（通りに面した区画の内側）に木を植える。
+// add(depth) は、重ねる順 depth の新しい部品を返す。season は木の季節の名前
+export function drawBlockTrees(add, site, places, { era, age, view, season }) {
+  if (era < CITY || age <= ANCIENT || age > 4) return;
+  const Bk = TOWN.block;
+  const inner = Bk / 2 - TOWN.street / 2 - TOWN.depth - 3; // 中庭の広さの半分
+  if (inner <= 2) return;
+  const x = site.u * REGION.width;
+  const y = site.v * REGION.height;
+  const cu = y + x / 2;
+  const cv = y - x / 2;
+  const blocks = new Map();
+  for (const place of places) {
+    if (place.block && !place.main) blocks.set(place.block.join(","), place.block);
+  }
+  for (const [i, j] of blocks.values()) {
+    seedIso(((i * 92821) ^ (j * 68917)) + Math.floor(site.u * 1e5));
+    const n = 1 + Math.floor(rnd() * TOWN.yardTrees);
+    for (let k = 0; k < n; k++) {
+      const U = cu + i * Bk + rr(-inner, inner);
+      const V = cv + j * Bk + rr(-inner, inner);
+      const [u, v] = mapPoint(U, V);
+      if (riverGap(u, v) < 0.01 || !isLand(u, v, 0.01)) continue;
+      const p = view.toWorld(u, v);
+      const g = add(p.y);
+      g.position.set(p.x, p.y);
+      g.scale.set(TOWN.treeScale);
+      const type = rnd() < 0.15 ? "birch" : "broad";
+      isoTree(g, 0, 0, 0, type, season, rr(0.85, 1.1));
+    }
+  }
+}
+
 // ----- 野営地（狩りの時代） -----
 
 // 野営地の index 番目（count 張りのうち）のテントの場所: 焚き火（都市のまんなか）を囲む輪に並べる。
@@ -398,13 +435,17 @@ export function drawTownWall(add, site, places, roads, { age, view }) {
   const cu = y + x / 2;
   const cv = y - x / 2;
   // 壁の大きさ: 建物のある区画のいちばん外の角から、少し離す
-  let r = 0;
+  // 壁の広さ: U と V のそれぞれの向きの、まんなかから手前・奥までの長さ（向きごとに別に決める）
+  const ext = [0, 0, 0, 0]; // [−U, +U, −V, +V]
   for (const place of places) {
     const [U, V] = [place.v * REGION.height + (place.u * REGION.width) / 2, place.v * REGION.height - (place.u * REGION.width) / 2];
     const [u0, v0, u1, v1] = place.rect ?? [0, 0, 0, 0];
-    r = Math.max(r, Math.abs(U + u0 - cu), Math.abs(U + u1 - cu), Math.abs(V + v0 - cv), Math.abs(V + v1 - cv));
+    ext[0] = Math.max(ext[0], cu - (U + u0));
+    ext[1] = Math.max(ext[1], U + u1 - cu);
+    ext[2] = Math.max(ext[2], cv - (V + v0));
+    ext[3] = Math.max(ext[3], V + v1 - cv);
   }
-  r = Math.ceil((r + W.gap) / W.step) * W.step;
+  const [a0, a1, b0, b1] = ext.map((e) => Math.ceil((e + W.gap) / W.step) * W.step);
   // 地面の高さ（世界の座標の大きさ）
   const heightAt = (U, V) => {
     const [u, v] = mapPoint(U, V);
@@ -424,10 +465,10 @@ export function drawTownWall(add, site, places, roads, { age, view }) {
     draw(g, local, zOf);
   };
   const ring = [
-    [cu - r, cv - r],
-    [cu + r, cv - r],
-    [cu + r, cv + r],
-    [cu - r, cv + r],
+    [cu - a0, cv - b0],
+    [cu + a1, cv - b0],
+    [cu + a1, cv + b1],
+    [cu - a0, cv + b1],
   ];
   const rw = W.road; // 道幅（部品の中の大きさ）
   const td = rw + 3.2; // 門の塔の奥行きの半分

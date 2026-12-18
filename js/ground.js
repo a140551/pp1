@@ -110,9 +110,13 @@ function flat(points, height) {
 // 戻り値は { view（世界に置く入れ物）, update({ rect, scale, extent, progress, rate, look }) }
 export function createGround(app, relief, seed, treeSource = () => []) {
   const view = new PIXI.Container();
-  // 木（区画ごとの絵。地面と畑と道の上、建物の下に置く。奥の区画から手前へ）
+  // 木（区画ごとの絵。地面と畑と道の上、建物の下に置く）。影は、となりの区画の木に重ならないよう、
+  // すべての木の下の層にまとめる。木は奥の区画から手前へ
   const trees = new PIXI.Container();
-  trees.sortableChildren = true;
+  const shadeLayer = new PIXI.Container();
+  const crownLayer = new PIXI.Container();
+  crownLayer.sortableChildren = true;
+  trees.addChild(shadeLayer, crownLayer);
   const under = new PIXI.Container(); // まだ描いていない所の代わりに見せる、粗い段の絵
   const main = new PIXI.Container();
   under.sortableChildren = true;
@@ -661,8 +665,30 @@ export function createGround(app, relief, seed, treeSource = () => []) {
     if (tile.sprite) {
       tile.sprite.destroy({ texture: true, textureSource: true });
     }
-    if (tile.trees) tile.trees.destroy({ texture: true, textureSource: true });
+    dropTrees(tile);
     tiles.delete(key);
+  }
+
+  // 区画 tile の木と影の絵を捨てる
+  function dropTrees(tile) {
+    for (const part of [tile.trees?.shade, tile.trees?.crown]) {
+      part?.destroy({ texture: true, textureSource: true });
+    }
+    tile.trees = null;
+  }
+
+  // 区画 tile の木と影を、見せるなら層に入れ、見せないなら外す
+  function showTrees(tile, shown) {
+    const { shade, crown } = tile.trees ?? {};
+    for (const [part, layer] of [[shade, shadeLayer], [crown, crownLayer]]) {
+      if (!part) continue;
+      if (shown) {
+        if (part.parent !== layer) layer.addChild(part);
+        part.zIndex = tile.j * RELIEF.tile * 2 ** tile.level;
+      } else if (part.parent) {
+        part.parent.removeChild(part);
+      }
+    }
   }
 
   // 木の形の見本（スタンプ）: 種類・季節・形の違い（variant）ごとに、見本の木（大きさ 1）を
@@ -726,8 +752,15 @@ export function createGround(app, relief, seed, treeSource = () => []) {
     const crowns = new PIXI.Container();
     const grow = RELIEF.treeScale * stride ** RELIEF.treeGrow;
     const sorted = [...list].sort((a, b) => a.y - b.y);
+    const hAt = (x, y) => relief.heightAt(x / W, y / H);
     for (const t of sorted) {
-      const z = relief.heightAt(t.x / W, t.y / H);
+      const z = hAt(t.x, t.y);
+      // 急な斜面には生やさない（見本と同じ）
+      const gx = (hAt(t.x + 3, t.y) - hAt(t.x - 3, t.y)) / 6;
+      const gy = (hAt(t.x, t.y + 3) - hAt(t.x, t.y - 3)) / 6;
+      if (Math.hypot(gx, gy) > RELIEF.treeSlope) continue;
+      // 手前の地面（山など）に根もとが隠れる木は描かない（木の層は地面の上にあるため）
+      if (hiddenRoot(hAt, t.x, t.y, z)) continue;
       const type = t.kind ?? (t.conifer ? "conifer" : "broad");
       const variant = Math.floor(t.tone * RELIEF.stampVariants);
       const stamp = stampOf(type, season, variant);
@@ -736,9 +769,27 @@ export function createGround(app, relief, seed, treeSource = () => []) {
       if (stamp.shade) shades.addChild(stampSprite(stamp.shade, t.x, y, s));
       if (stamp.crown) crowns.addChild(stampSprite(stamp.crown, t.x, y, s));
     }
-    const holder = new PIXI.Container();
-    holder.addChild(shades, crowns);
     const margin = RELIEF.treeMargin * stride;
+    const area = { x0, y0, T, margin, resolution: tile.resolution };
+    return { shade: bakeLayer(shades, area), crown: bakeLayer(crowns, area) };
+  }
+
+  // 根もと (x, y)（高さ z）が、手前の地面に隠れて見えないか。手前へ少しずつ進みながら、
+  // そこの地面が画面で根もとより上に見えるかを調べる
+  function hiddenRoot(hAt, x, y, z) {
+    const step = RELIEF.cell * 1.5;
+    for (let d = step; d < RELIEF.peak - z + step; d += step) {
+      if (hAt(x, y + d) - d > z + 1.5) return true;
+    }
+    return false;
+  }
+
+  // 木か影を並べた入れ物 holder を、区画 area の絵にする（なければ null）
+  function bakeLayer(holder, { x0, y0, T, margin, resolution }) {
+    if (holder.children.length === 0) {
+      holder.destroy();
+      return null;
+    }
     const bounds = holder.getLocalBounds();
     const left = Math.max(bounds.x, x0 - margin);
     const right = Math.min(bounds.x + bounds.width, x0 + T + margin);
@@ -752,7 +803,7 @@ export function createGround(app, relief, seed, treeSource = () => []) {
     const texture = app.renderer.generateTexture({
       target: holder,
       frame: frameRect,
-      resolution: tile.resolution,
+      resolution,
       antialias: true,
     });
     holder.destroy({ children: true });
@@ -849,7 +900,7 @@ export function createGround(app, relief, seed, treeSource = () => []) {
       // 木は、季節（4つ）か大地の見た目が変わったときだけ描き直す
       const treeKey = `${season} ${look}`;
       if (tile.treeKey !== treeKey) {
-        if (tile.trees) tile.trees.destroy({ texture: true, textureSource: true });
+        dropTrees(tile);
         tile.trees = paintTrees(tile, season, look);
         tile.treeKey = treeKey;
       }
@@ -866,15 +917,10 @@ export function createGround(app, relief, seed, treeSource = () => []) {
         tile.sprite.zIndex = tile.j;
         tile.sprite.visible = true;
         // 木は、その段の区画として見せるときだけ（代わりに見せる粗い区画の木は重ねない）
-        if (tile.trees && shownMain) {
-          if (tile.trees.parent !== trees) trees.addChild(tile.trees);
-          tile.trees.zIndex = tile.j * RELIEF.tile * 2 ** tile.level;
-        } else if (tile.trees?.parent) {
-          tile.trees.parent.removeChild(tile.trees);
-        }
+        showTrees(tile, shownMain);
       } else if (tile.sprite.parent) {
         tile.sprite.parent.removeChild(tile.sprite);
-        if (tile.trees?.parent) tile.trees.parent.removeChild(tile.trees);
+        showTrees(tile, false);
         tile.geo = null; // 見えなくなった区画の地形は捨てる（描き直すときに計算し直す）
       }
     }

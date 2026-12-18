@@ -205,7 +205,9 @@ function makeLots(site, random) {
       }
     }
   }
-  lots.sort((a, b) => a.r - b.r);
+  // 街区を1つずつ埋めていく: まんなかに近い街区から順に、街区の中ではまんなかに近い区画から
+  const near = ({ block: [i, j] }) => Math.round(Math.hypot(i, j) * 4) * 10 + Math.atan2(j, i) + Math.PI;
+  lots.sort((a, b) => near(a) - near(b) || a.r - b.r);
   return lots.slice(0, site.lots).map((lot, k) => ({
     ...lot,
     seed: seeds[k] ?? pick(),
@@ -863,11 +865,16 @@ function onField(field, u, v) {
 
 // 大地の見た目 look のとき、はじまりの土地で木が生えている所か: 川から離れていて、人が住む都市・
 // その畑（村から）・道（都市から）から離れている所。人が住む所が広がると、そこの森は切り開かれる。
-// shift（地図の座標）は、都市から離れているかを調べる場所のずらし方（切り開かれた所の縁を不規則にする）
+// shift（地図の座標）は、都市から離れているかを調べる場所のずらし方（切り開かれた所を外へ不規則に広げ、
+// 縁を丸くそろえない）
 export function isOpenLand(u, v, look, shift = [0, 0]) {
   if (riverGap(u, v) < 0.02) return false;
   const sites = sitesInLook(look);
-  if (sites.some((site) => siteDistance(site, u + shift[0], v + shift[1]) < 1.5)) return false;
+  const shifted = shift[0] !== 0 || shift[1] !== 0;
+  const near = (site) =>
+    siteDistance(site, u, v) < 1.5 ||
+    (shifted && siteDistance(site, u + shift[0], v + shift[1]) < 1.85);
+  if (sites.some(near)) return false;
   const farms = look >= FARMING ? sites.flatMap((site) => site.fields) : [];
   if (farms.some((field) => onField(field, u, v))) return false;
   if (look < CITY) return true;

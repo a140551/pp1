@@ -2,7 +2,8 @@
 // 歩く位置は、現実の時刻から計算する（フレーム数は数えない）。
 // view は地図の座標を世界の座標に直す関数と、大きさの基準（world.js が作る）
 import { CONFIG } from "./config.js";
-import { mixColor } from "./draw.js";
+import { seed as seedIso } from "./iso.js";
+import { person as isoPerson } from "./iso-extra.js";
 import { roadPoint, ROADS } from "./map.js";
 import { hash } from "./buildings.js";
 
@@ -19,17 +20,12 @@ export function peopleCount(population) {
   return Math.min(max, Math.max(min, count));
 }
 
-// 人の形（足もとを原点に描く）
-function drawPerson(g, view, cloth, skin) {
-  const u = view.unit * WORLD.people.scale;
-  const legs = mixColor(cloth, 0x000000, 0.45);
-  g.ellipse(0, 0, u * 0.065, u * 0.02).fill({ color: 0x000000, alpha: 0.22 });
-  g.rect(-u * 0.04, -u * 0.085, u * 0.03, u * 0.085).fill(legs);
-  g.rect(u * 0.01, -u * 0.085, u * 0.03, u * 0.085).fill(legs);
-  g.roundRect(-u * 0.052, -u * 0.2, u * 0.104, u * 0.125, u * 0.025).fill(
-    cloth,
-  );
-  g.circle(0, -u * 0.235, u * 0.04).fill(skin);
+// 人の形（アイソメの見本の人。足もとを原点に、町の建物と同じ倍率で描く）。
+// 服・肌・髪の色は時代 age と、人ごとの数 seed（0〜1）で決まる
+function drawPerson(g, age, seed) {
+  seedIso(Math.floor(seed * 2147483647));
+  isoPerson(g, 0, 0, 0, Math.min(6, age), { seed, phase: seed * 6.28 });
+  g.scale.set(WORLD.town.scale);
 }
 
 // 大地の見た目 era の人を作って、container に置く。服の色は時代 age（時代の番号）で決める。
@@ -40,9 +36,7 @@ export function makePeople(container, view, era, groups, age = era) {
   const people = [];
   const roads =
     era >= CITY ? ROADS.filter((road) => road.bridges.length === 0) : [];
-  const { clothes, skin } = WORLD.people;
   const { walkMs } = WORLD.motion;
-  const colors = clothes[Math.min(age, clothes.length - 1)];
   let n = 0;
   for (const { site, count, town, home } of groups) {
     for (let k = 0; k < count; k++, n++) {
@@ -68,8 +62,7 @@ export function makePeople(container, view, era, groups, age = era) {
         person.t0 = 0.12 + 0.2 * h(6);
         person.t1 = person.t0 + 0.25 + 0.3 * h(7);
       }
-      const cloth = colors[Math.floor(h(8) * colors.length)];
-      drawPerson(person.g, view, cloth, skin[Math.floor(h(9) * skin.length)]);
+      drawPerson(person.g, age, h(8));
       container.addChild(person.g);
       people.push(person);
     }

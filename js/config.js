@@ -43,7 +43,7 @@ export const CONFIG = {
       length: 4800,
       look: 1,
       population: 1500,
-      buildings: [12, 90],
+      buildings: [20, 160],
       institutions: [
         {
           name: "私有財産",
@@ -73,7 +73,7 @@ export const CONFIG = {
       length: 960,
       look: 2,
       population: 8000,
-      buildings: [90, 180],
+      buildings: [200, 400],
       institutions: [
         {
           name: "私有財産",
@@ -103,7 +103,7 @@ export const CONFIG = {
       length: 336,
       look: 2,
       population: 30000,
-      buildings: [140, 250],
+      buildings: [300, 520],
       institutions: [
         {
           name: "私有財産",
@@ -129,7 +129,7 @@ export const CONFIG = {
       length: 144,
       look: 3,
       population: 150000,
-      buildings: [90, 200],
+      buildings: [220, 440],
       institutions: [
         {
           name: "私的所有権",
@@ -151,7 +151,7 @@ export const CONFIG = {
       length: 72,
       look: 4,
       population: 600000,
-      buildings: [90, 180],
+      buildings: [200, 380],
       institutions: [
         {
           name: "私的所有権",
@@ -178,7 +178,7 @@ export const CONFIG = {
       length: 96,
       look: 4,
       populationPerYear: 10000,
-      buildings: [200],
+      buildings: [400],
       buildingsPerYear: 0.3,
       institutions: [
         {
@@ -1358,7 +1358,7 @@ export const CONFIG = {
       cell: 6, // いちばん細かいマスの大きさ（U・V）
       tile: 256, // 絵にしておく区画の大きさ（いちばん細かい段。x・y）
       levels: 8, // 細かさの段の数（段が1つ上がるごとに、マスと区画の大きさを2倍にする）
-      cellPx: 3.5, // マスが画面でこの点の数より小さくならない、いちばん細かい段を選ぶ
+      cellPx: 3, // マスが画面でこの点の数より小さくならない、いちばん細かい段を選ぶ
       maxResolution: 4, // 絵の細かさの上限（世界の座標の 1 を、絵の何点にするか）
       budgetMs: 9, // 1フレームで区画を描くのに使う時間の目安（現実のミリ秒）
       keep: 260, // 作っておく区画の数の上限（多くなったら、長く見ていないものから消す）
@@ -1369,6 +1369,7 @@ export const CONFIG = {
       treeGrow: 0.85,
       treeScale: 1.5, // 木の大きさ（アイソメの見本の木を 1 とする。木の size を掛ける）
       treeMargin: 64, // 区画の木の絵の、区画の外へはみ出してよい幅
+      treeSlope: 1.05, // これより急な斜面（高さの変わり方）には木を生やさない
       stampVariants: 6, // 木の形の違いの数（種類と季節ごとに、この数の形を絵にしておいて並べる）
       stampResolution: 6, // 木の形の絵の細かさ（大きさ 1 の木の 1 を、絵の何点にするか）
       seasonSteps: 24, // 1年を何段階に分けて大地の色を描き直すか
@@ -1468,9 +1469,9 @@ export const CONFIG = {
     // lots は建物を建てる区画の数、weight は建物の数を都市に分ける割合。
     // 大地の見た目が焚き火と小屋のころは1つ目だけ、村のころは2つ目まで、都市から3つとも使う
     sites: [
-      { u: 0.4, v: 0.5, rx: 0.1, ry: 0.09, lots: 120, weight: 0.45 },
-      { u: 0.76, v: 0.34, rx: 0.09, ry: 0.08, lots: 100, weight: 0.32 },
-      { u: 0.24, v: 0.22, rx: 0.08, ry: 0.07, lots: 90, weight: 0.23 },
+      { u: 0.4, v: 0.5, rx: 0.1, ry: 0.09, lots: 300, weight: 0.45 },
+      { u: 0.76, v: 0.34, rx: 0.09, ry: 0.08, lots: 240, weight: 0.32 },
+      { u: 0.24, v: 0.22, rx: 0.08, ry: 0.07, lots: 200, weight: 0.23 },
     ],
     buildingScale: 1.25, // 建物の大きさ（木の大きさを 1 とする）
     // アイソメの町: 区画の並べ方（大きさは世界の座標）と、建物の形の大きさ
@@ -1479,8 +1480,12 @@ export const CONFIG = {
       block: 68, // 街区の1辺（通りを含む）
       street: 5, // 通りの幅
       depth: 18, // 通りに面した区画の奥行き
+      yardTrees: 3, // 街区の中庭に植える木の数の上限
+      cacheSharp: 1.25, // 町を絵にするときの細かさ（画面の点に対する倍率）
+      cacheMax: 4096, // 町の絵の大きさの上限（点）
+      treeScale: 1.5, // 中庭の木の大きさ（アイソメの見本の木を 1 とする）
       width: [14, 20], // 通りに面した区画の幅（いちばん狭い, 広い）
-      reach: 1.15, // 区画を置く広がり（都市の広がりを 1 とする）
+      reach: 1.45, // 区画を置く広がり（都市の広がりを 1 とする）
       flat: [1.05, 0.55], // 地面を平らにならす広がり（都市の広がりを 1 とする）と、まわりへなじませる幅
       budgetMs: 12, // 町を作り直すのに、1フレームに使ってよい時間（ミリ秒）
       // 城壁: 建物から離す幅・壁を分ける長さ（世界の座標）、門を通る道幅（建物の形の大きさ）と、石・日干しれんが・屋根の色
@@ -1584,21 +1589,10 @@ export const CONFIG = {
     // 人: 数 ＝ perLog × ln(人口 ÷ base) を min〜max に収める（人口が多いほど増える）
     people: {
       min: 3,
-      max: 36,
-      perLog: 2.6,
+      max: 72,
+      perLog: 5,
       base: 12,
-      scale: 1.5, // 人の大きさ（見やすいように、建物に比べて大きめに描く）
-      // 服の色（時代ごと: 先史時代・古代・中世・近世・近代・現代・未来）
-      clothes: [
-        [0xa0723f, 0x8a5a33, 0xc2955c],
-        [0xb89b6a, 0x7d8f5a, 0xa8673f, 0xd8cfb0],
-        [0xe6dfcc, 0xb04a3a, 0x3f6aa0, 0xc9a645],
-        [0x2f3f5e, 0x7a2e2e, 0xe8e0cc, 0x4f6b3a],
-        [0x4a4f5a, 0x6b4a3a, 0x3d5468, 0x8a8f99],
-        [0xe0523f, 0x3f8fd9, 0xf2c14b, 0x5fbf7a, 0xeeeeee],
-        [0xf2f4f7, 0x7fd4e0, 0xb9a6f0, 0x9fe0b0],
-      ],
-      skin: [0xf1c9a5, 0xd9a273, 0xa86f45, 0x7a4b2d], // 肌の色
+      // 形と服の色は、アイソメの見本の人（iso-extra.js の person。時代ごと）
     },
     // 動き（現実のミリ秒）
     motion: {
