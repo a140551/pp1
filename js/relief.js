@@ -9,7 +9,10 @@
 // 細かな起伏は、世界の乱数の種と場所だけで決まる（見る場所や順番で変わらない）
 import { CONFIG } from "./config.js";
 import {
+  LINKS,
   RIVERS,
+  ROADS,
+  allSites,
   isOpenLand,
   nearLink,
   nearestCity,
@@ -144,7 +147,7 @@ export function makeRelief(terrain) {
 
   // 川を削る前の地面: { h（高さ）, m（山の高さ）, e（高さ。planet.js） }。
   // sd は海岸からの距離、cell はマスの大きさ（マスより細かい起伏は省く）
-  function base(x, y, sd, cell = RELIEF.cell) {
+  function rawBase(x, y, sd, cell = RELIEF.cell) {
     const U = y + x / 2;
     const V = y - x / 2;
     const u = x / W;
@@ -197,6 +200,84 @@ export function makeRelief(terrain) {
     m = Math.max(0, m);
     m *= smooth(sd / Math.max(14, m * 0.8));
     return { h: h + m, m, e };
+  }
+
+  // ----- 町の地面: 都市のまわりを平らにならす（建物が斜面や山の上に立たないように） -----
+  // 高さは都市のまんなかの、山を除いた地面の高さ。まわりへなめらかになじませる
+  const [flatIn, flatFade] = WORLD.town.flat;
+  const pads = allSites().map((site) => {
+    const x = site.u * W;
+    const y = site.v * H;
+    const rx = site.rx * W;
+    const ry = site.ry * H;
+    const reach = flatIn + flatFade;
+    return {
+      x,
+      y,
+      rx,
+      ry,
+      box: [x - rx * reach, y - ry * reach, x + rx * reach, y + ry * reach],
+      level: null,
+    };
+  });
+  function levelOf(pad) {
+    if (pad.level === null) {
+      const sd = coastDistance(pad.x, pad.y);
+      const b = rawBase(pad.x, pad.y, sd);
+      pad.level = Math.max(0, b.h - b.m);
+    }
+    return pad.level;
+  }
+
+  // ----- 峠: 都市のあいだの道の下では山を低くする（道が山の頂を越えないように） -----
+  const [passIn, passFade, passDepth] = RELIEF.pass;
+  const passes = [...ROADS, ...LINKS].map(({ a, b }) => {
+    const ax = a[0] * W;
+    const ay = a[1] * H;
+    const bx = b[0] * W;
+    const by = b[1] * H;
+    const r = passIn + passFade;
+    return {
+      ax,
+      ay,
+      bx,
+      by,
+      box: [Math.min(ax, bx) - r, Math.min(ay, by) - r, Math.max(ax, bx) + r, Math.max(ay, by) + r],
+    };
+  });
+  function passWeight(x, y) {
+    let w = 0;
+    for (const p of passes) {
+      const [x0, y0, x1, y1] = p.box;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const dx = p.bx - p.ax;
+      const dy = p.by - p.ay;
+      const t = clamp01(((x - p.ax) * dx + (y - p.ay) * dy) / (dx * dx + dy * dy || 1));
+      const d = Math.hypot(x - p.ax - dx * t, y - p.ay - dy * t);
+      w = Math.max(w, 1 - smooth((d - passIn) / passFade));
+    }
+    return w;
+  }
+
+  function base(x, y, sd, cell = RELIEF.cell) {
+    const b = rawBase(x, y, sd, cell);
+    if (sd < 0) return b;
+    if (b.m > 0) {
+      const cut = b.m * passDepth * passWeight(x, y);
+      b.h -= cut;
+      b.m -= cut;
+    }
+    for (const pad of pads) {
+      const [x0, y0, x1, y1] = pad.box;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const d = Math.hypot((x - pad.x) / pad.rx, (y - pad.y) / pad.ry);
+      // 海岸のすぐそばは、もとの高さのまま海へ下ろす
+      const w = (1 - smooth((d - flatIn) / flatFade)) * smooth(sd / 24);
+      if (w <= 0) continue;
+      b.h += (levelOf(pad) - b.h) * w;
+      b.m *= 1 - w;
+    }
+    return b;
   }
 
   // ----- 川: 水面の高さと幅の表（川ごとに、上から下へ riverStep ごと） -----

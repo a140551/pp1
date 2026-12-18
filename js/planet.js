@@ -21,6 +21,7 @@ const TERRAIN = WORLD.terrain;
 const CONTINENT = WORLD.continent;
 const EARTH = WORLD.earth;
 const ASPECT = REGION.width / REGION.height; // 左右の 1 が、上下の何倍の長さか
+const CITY_LOOK = 2; // 都市の大地の見た目（道ができる）
 const LAST_LOOK = Math.max(...CONFIG.eras.map((era) => era.look)); // いちばん進んだ大地の見た目
 
 // 種 seed と格子の点 (i, j) と番号 k から決まる 0〜1 の数
@@ -525,4 +526,60 @@ export function chunkTrees(terrain, ci, cj) {
     }
   }
   return trees.sort((a, b) => a.y - b.y);
+}
+
+// アイソメの大地に描く木（見本のように細かく並べる）: 世界の座標の範囲 rect の中の木の並び。
+// 形は natureOf・chunkTrees の木と同じ { x, y, size, conifer, tone, cleared } に、kind（木の種類:
+// broad・conifer・birch・bush）を足したもの。はじまりの土地では、切り開かれる大地の見た目 cleared を求める。
+// 森のほかの野にも、ぽつぽつと木を生やす。stride は間隔を何倍にするか（遠くから見るときに間引く）
+export function isoTreesIn(terrain, rect, stride = 1) {
+  const { seed, land, elevation, moisture, ice, levels } = terrain;
+  // 細かい段と同じ格子の、stride 個おきの点だけを使う（近づいても、遠くで見えた木は同じ場所にある）
+  const step = TERRAIN.isoTreeStep;
+  const first = (t) => Math.ceil(t / step / stride) * stride;
+  const { width, height } = REGION;
+  const trees = [];
+  for (let j = first(rect.y); j * step < rect.y + rect.height; j += stride) {
+    for (let i = first(rect.x); i * step < rect.x + rect.width; i += stride) {
+      const h = (k) => lattice(seed + 7, i, j, k);
+      const x = (i + 0.05 + 0.9 * h(1)) * step;
+      const y = (j + 0.05 + 0.9 * h(2)) * step;
+      const u = x / width;
+      const v = y / height;
+      const home = inRange(REGION.extent, u, v);
+      if (!home) {
+        if (!inRange(EARTH.extent, u, v)) continue;
+        if (land(u, v) < CONTINENT.shore || ice(u, v) > -1) continue;
+      }
+      const e = elevation(u, v);
+      if (e > levels.mountain - 0.015 || riverGap(u, v) < 0.02) continue;
+      const thick = treeDensity(e, moisture(u, v), levels);
+      if (h(3) > Math.max(TERRAIN.isoMeadow, thick)) continue;
+      if (!home && clearedForCity(u, v)) continue;
+      let cleared = Infinity;
+      if (home) {
+        // 切り開かれた所の縁が丸くそろわないよう、調べる場所をなめらかな起伏でずらす
+        const shift = TERRAIN.isoClearingShift;
+        const du = ((layered(seed + 8, x / 90, y / 90, 2) - 0.5) * 2 * shift) / width;
+        const dv = ((layered(seed + 9, x / 90, y / 90, 2) - 0.5) * 2 * shift) / height;
+        for (let look = 0; look <= LAST_LOOK; look++) {
+          if (!isOpenLand(u, v, look, [du, dv])) {
+            cleared = look;
+            break;
+          }
+        }
+        // 大陸の道（都市の見た目から）の上にも生やさない
+        if (nearLink(u, v)) cleared = Math.min(cleared, CITY_LOOK);
+      }
+      const k = h(4);
+      const conifer = e > levels.highland;
+      const kind = conifer
+        ? k < 0.85 ? "conifer" : "birch"
+        : thick > 0.5
+          ? k < 0.22 ? "conifer" : k < 0.3 ? "birch" : "broad"
+          : k < 0.15 ? "bush" : k < 0.25 ? "birch" : "broad";
+      trees.push({ x, y, size: (0.85 + 0.3 * h(5)) * (conifer ? 0.9 : 1), conifer, tone: h(6), kind, cleared });
+    }
+  }
+  return trees;
 }

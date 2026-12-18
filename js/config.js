@@ -21,7 +21,7 @@ export const CONFIG = {
       length: 9600,
       look: 0,
       population: 150,
-      buildings: [2, 8],
+      buildings: [6, 9],
       institutions: [
         {
           name: "共有財産",
@@ -43,7 +43,7 @@ export const CONFIG = {
       length: 4800,
       look: 1,
       population: 1500,
-      buildings: [6, 36],
+      buildings: [20, 160],
       institutions: [
         {
           name: "私有財産",
@@ -73,7 +73,7 @@ export const CONFIG = {
       length: 960,
       look: 2,
       population: 8000,
-      buildings: [30, 60],
+      buildings: [200, 400],
       institutions: [
         {
           name: "私有財産",
@@ -103,7 +103,7 @@ export const CONFIG = {
       length: 336,
       look: 2,
       population: 30000,
-      buildings: [48, 84],
+      buildings: [300, 520],
       institutions: [
         {
           name: "私有財産",
@@ -129,7 +129,7 @@ export const CONFIG = {
       length: 144,
       look: 3,
       population: 150000,
-      buildings: [24, 64],
+      buildings: [220, 440],
       institutions: [
         {
           name: "私的所有権",
@@ -151,7 +151,7 @@ export const CONFIG = {
       length: 72,
       look: 4,
       population: 600000,
-      buildings: [30, 60],
+      buildings: [200, 380],
       institutions: [
         {
           name: "私的所有権",
@@ -178,8 +178,8 @@ export const CONFIG = {
       length: 96,
       look: 4,
       populationPerYear: 10000,
-      buildings: [60],
-      buildingsPerYear: 0.15,
+      buildings: [400],
+      buildingsPerYear: 0.3,
       institutions: [
         {
           name: "共有財産",
@@ -1315,7 +1315,7 @@ export const CONFIG = {
       reach: 0.45, // 道の先から都市のまんなかまで
       spacing: 0.85, // 都市どうしの間隔（地図の座標）
       size: [0.075, 0.1], // 広がりの半径 rx（ry はこの 0.88 倍）
-      lots: 40, // 建物を建てる区画の数
+      lots: 110, // 建物を建てる区画の数
       weight: [0.3, 0.6], // はじまりの土地の建物の数に掛ける割合
       clearing: 2.3, // 木を生やさない広がり（都市の広がりを 1 とする。畑も入る）
       fields: 12, // 畑の数（都市のまわりに輪に並べる）
@@ -1343,6 +1343,9 @@ export const CONFIG = {
       snow: 0.05, // 高いほうから、この割合の山には一年中雪が残る
       forest: 0.5, // 湿り気の多いほうから、この割合を広葉樹の森にする
       treeStep: 26, // 木を置く間隔（世界の座標）
+      isoTreeStep: 9, // アイソメの大地に描く木を置く間隔（世界の座標。見本のように細かく）
+      isoMeadow: 0.03, // 森でない野に木が生える割合
+      isoClearingShift: 45, // 都市のまわりの切り開かれた所の縁を、ずらす幅（世界の座標）
       peakStep: 64, // 山を置く間隔
       groundStep: 80, // 大地のまだらの間隔
       bake: 0.5, // 地面と岩肌を絵にするときの細かさ（世界の座標の 1 を、絵の何点にするか）
@@ -1355,12 +1358,21 @@ export const CONFIG = {
       cell: 6, // いちばん細かいマスの大きさ（U・V）
       tile: 256, // 絵にしておく区画の大きさ（いちばん細かい段。x・y）
       levels: 8, // 細かさの段の数（段が1つ上がるごとに、マスと区画の大きさを2倍にする）
-      cellPx: 3.5, // マスが画面でこの点の数より小さくならない、いちばん細かい段を選ぶ
+      cellPx: 3, // マスが画面でこの点の数より小さくならない、いちばん細かい段を選ぶ
       maxResolution: 4, // 絵の細かさの上限（世界の座標の 1 を、絵の何点にするか）
       budgetMs: 9, // 1フレームで区画を描くのに使う時間の目安（現実のミリ秒）
+      tilesPerFrame: 2, // 1フレームで描く区画の数の上限（何も見せていないときは上限なし）
       keep: 260, // 作っておく区画の数の上限（多くなったら、長く見ていないものから消す）
       riverLevel: 2, // この段から上（遠くから見るとき）は、川をマスで切らず、帯で上に描く
       globeFade: [1.0, 1.4], // 地球の段階で、平らな世界地図からアイソメに入れ替える近づき具合（地球の半径 ÷ 画面の短いほうの辺）
+      treeLevel: 3, // 木を描く、いちばん粗い段（これより遠くでは、森は地面の色で見せる）。段が1つ上がる
+      // ごとに、木の間隔を2倍に間引き、大きさを 2 の treeGrow 乗倍にする
+      treeGrow: 0.85,
+      treeScale: 1.5, // 木の大きさ（アイソメの見本の木を 1 とする。木の size を掛ける）
+      treeMargin: 64, // 区画の木の絵の、区画の外へはみ出してよい幅
+      treeSlope: 1.05, // これより急な斜面（高さの変わり方）には木を生やさない
+      stampVariants: 6, // 木の形の違いの数（種類と季節ごとに、この数の形を絵にしておいて並べる）
+      stampResolution: 6, // 木の形の絵の細かさ（大きさ 1 の木の 1 を、絵の何点にするか）
       seasonSteps: 24, // 1年を何段階に分けて大地の色を描き直すか
       seasonMinMs: 4000, // 段階が、これより短い現実の時間で進むときは、段階の数を減らす
       // 高さ（世界の座標）
@@ -1372,6 +1384,7 @@ export const CONFIG = {
       peak: 280, // 山の高さの上限
       riverDrop: [1, 1.6], // 川の水面を、まわりの地面より低くする量（源の近く, 海の近く）
       riverBed: 3, // 川の深さ
+      pass: [22, 80, 1], // 峠: 道のまわりで山を低くする広がり（道からの距離）・なじませる幅・低くする割合
       riverStep: 8, // 川の水面と幅を調べる間隔（y）
       mouthFlare: 0.3, // 河口で川幅を広げる割合
       coastStep: 18, // 海岸からの距離を、陸の度合いの傾きで求めるときの間隔
@@ -1380,9 +1393,9 @@ export const CONFIG = {
       // g0・g1 は草地（まだらに混ぜる）、dry は乾いた草地、forest は森の地面、sand は砂浜、
       // meadow は山の上の草地、snowline は雪が残る高さ、snow は低い所まで積もる雪の量
       seasons: [
-        { g0: 0x5aa83c, g1: 0xb0d65a, dry: 0xb8c860, forest: [0x2f6a26, 0x4a8a34], sand: [0xe8dcaa, 0xccbc8a], meadow: 0x8cb050, snowline: 74, snow: 0 },
-        { g0: 0x4f9634, g1: 0x9cc247, dry: 0xb8b45a, forest: [0x2b6122, 0x3f7a2c], sand: [0xe6d7a3, 0xc8b784], meadow: 0x84a04a, snowline: 86, snow: 0 },
-        { g0: 0x7a8a3a, g1: 0xc0a850, dry: 0xc89a50, forest: [0x4a4a22, 0x6a5a2a], sand: [0xe0d0a0, 0xc4b080], meadow: 0xa08a48, snowline: 80, snow: 0 },
+        { g0: 0x5aa83c, g1: 0xb0d65a, dry: 0xb8c860, forest: [0x2f6a26, 0x4a8a34], sand: [0xe8dcaa, 0xccbc8a], meadow: 0x8cb050, snowline: 125, snow: 0 },
+        { g0: 0x4f9634, g1: 0x9cc247, dry: 0xb8b45a, forest: [0x2b6122, 0x3f7a2c], sand: [0xe6d7a3, 0xc8b784], meadow: 0x84a04a, snowline: 150, snow: 0 },
+        { g0: 0x7a8a3a, g1: 0xc0a850, dry: 0xc89a50, forest: [0x4a4a22, 0x6a5a2a], sand: [0xe0d0a0, 0xc4b080], meadow: 0xa08a48, snowline: 140, snow: 0 },
         { g0: 0xdfe6ee, g1: 0xf4f7fa, dry: 0xd8dde4, forest: [0x8a95a0, 0xaab4be], sand: [0xd8d4c8, 0xc8c4b8], meadow: 0xe8edf2, snowline: 30, snow: 1 },
       ],
       light: [-0.5, 0.6, 0.62], // 日の向き（U・V・高さ。左手前の上から）
@@ -1425,6 +1438,13 @@ export const CONFIG = {
       water: [0x5390c8, 0x4b89c2, 0x4d80b0, 0xb3cee2], // 川（冬は凍る）
       field: [0x8a6a45, 0x5f9440, 0xd6ae4c, 0xdce3eb], // 畑（春は耕した土、秋は実り、冬は雪）
       crop: [0x9ccc65, 0x3f7a30, 0xb58b2e, 0xbfc8d2], // 畑のうね（春は芽、夏は葉、秋は穂）
+      // 1枚ずつの畑の色（アイソメの見本の作物の色。季節ごとに5つ）
+      crops: [
+        [0x9cc858, 0x7ab848, 0xb8d070, 0x8a7a50, 0xa8c860],
+        [0xd8b84a, 0x8ab040, 0xc8a040, 0x6a9a38, 0xb89a48],
+        [0xd8b050, 0xc89a48, 0x9a7a48, 0xb89058, 0x8a6a40],
+        [0xeef2f6, 0xe4eaf0, 0xf4f6f8, 0xe8edf2, 0xeef2f6],
+      ],
       snow: [0, 0, 0, 1], // 雪の量（0〜1）
       blossom: [1, 0, 0, 0], // 花の量（0〜1。春に咲き、少しずつ散る）
     },
@@ -1451,11 +1471,38 @@ export const CONFIG = {
     // lots は建物を建てる区画の数、weight は建物の数を都市に分ける割合。
     // 大地の見た目が焚き火と小屋のころは1つ目だけ、村のころは2つ目まで、都市から3つとも使う
     sites: [
-      { u: 0.4, v: 0.5, rx: 0.1, ry: 0.09, lots: 36, weight: 0.45 },
-      { u: 0.76, v: 0.34, rx: 0.09, ry: 0.08, lots: 32, weight: 0.32 },
-      { u: 0.24, v: 0.22, rx: 0.08, ry: 0.07, lots: 28, weight: 0.23 },
+      { u: 0.4, v: 0.5, rx: 0.1, ry: 0.09, lots: 300, weight: 0.45 },
+      { u: 0.76, v: 0.34, rx: 0.09, ry: 0.08, lots: 240, weight: 0.32 },
+      { u: 0.24, v: 0.22, rx: 0.08, ry: 0.07, lots: 200, weight: 0.23 },
     ],
     buildingScale: 1.25, // 建物の大きさ（木の大きさを 1 とする）
+    // アイソメの町: 区画の並べ方（大きさは世界の座標）と、建物の形の大きさ
+    town: {
+      scale: 2, // アイソメの見本の建物の形を何倍にして建てるか
+      block: 68, // 街区の1辺（通りを含む）
+      street: 5, // 通りの幅
+      depth: 18, // 通りに面した区画の奥行き
+      yardTrees: 3, // 街区の中庭に植える木の数の上限
+      cacheSharp: 1.25, // 町を絵にするときの細かさ（画面の点に対する倍率）
+      cacheMax: 4096, // 町の絵の大きさの上限（点）
+      treeScale: 1.5, // 中庭の木の大きさ（アイソメの見本の木を 1 とする）
+      width: [14, 20], // 通りに面した区画の幅（いちばん狭い, 広い）
+      reach: 1.45, // 区画を置く広がり（都市の広がりを 1 とする）
+      flat: [1.75, 0.6], // 地面を平らにならす広がり（都市の広がりを 1 とする）と、まわりへなじませる幅
+      budgetMs: 12, // 町を作り直すのに、1フレームに使ってよい時間（ミリ秒）
+      // 城壁: 建物から離す幅・壁を分ける長さ（世界の座標）、門を通る道幅（建物の形の大きさ）と、石・日干しれんが・屋根の色
+      wall: {
+        gap: 8,
+        step: 16,
+        road: 3,
+        stone: 0xb4aa94,
+        mud: 0xc8a46a,
+        roof: 0x5a4a44,
+        // 中世の城（壁の外）: 広がりの半分（形の座標）・壁からのすき間・都市からの遠さの上限（都市の広がりを 1 とする）・
+        // 道からのすき間・四隅の高さの差の上限（世界の座標）・木を除く円の大きさ（広がりの半分の何倍か）
+        castle: { size: 18, gap: 20, reach: 2.3, road: 6, slope: 8, clear: 1.6 },
+      },
+    },
     campRadius: 0.55, // 焚き火と小屋のころの、小屋の輪の大きさ（都市の広がりを 1 とする）
     campHuts: 8, // 野営地の小屋の数（先史時代の建物の数の上限）
     // 季節が速すぎて見えないときに止める季節（季節のめぐりの進み具合。0 が春の初め、0.375 は夏のまんなか）
@@ -1495,7 +1542,8 @@ export const CONFIG = {
       gap: 0.012, // 川岸や隣の畑とのすき間
       rows: 2, // 川から外へ何列並べるか
       reach: 4, // 都市からこれより遠い畑は使わない（都市の広がりを 1 とする）
-      perBuildings: 2.5, // 建物この数ごとに、畑を1枚使う
+      perBuildings: 7.5, // 建物この数ごとに、畑を1枚使う
+      spread: 1.4, // 畑1枚ぶんの広がりに並べる畑の大きさ（広がりの1辺を 1 とする）
     },
     // 建物の色
     palette: {
@@ -1550,24 +1598,54 @@ export const CONFIG = {
       altar: 0x3a3340, // 恐れの祭壇の黒い石
       fearFire: [0xd8343c, 0xff7d55], // 恐れの祭壇の炎（外側・内側）
     },
+    // 市街地（近代から。urban.js）: 都市のまわりの平野に、アイソメの向きの街区の格子を広げる。
+    // 時代ごとの値は [近代, 現代, 未来] の順。k は都会の度合い（1 − 都市からの距離 ÷ 広がり）
+    urban: {
+      block: 84, // 街区の1辺（通りを含む。世界の座標。アイソメの見本の 42 を町と同じ2倍に）
+      street: 7, // 通りの幅
+      reach: [
+        [4, 2.2, 0], // 近代: はじまりの土地の都市からの広がり（いちばん大きな都市。小さな都市ほど狭い）・大陸の都市からの広がり（都市の広がりを 1 とする）・どこでもの度合い
+        [11, 6, 0], // 現代
+        [12, 6, 0.5], // 未来: 平野はすべて市街地
+      ],
+      cityShare: 1, // 大陸の都市のまわりの度合いに掛ける割合
+      ragged: 0.3, // 市街地の縁を不規則にする度合い
+      edge: 0.04, // 度合いがこれより小さい所は、市街地にしない
+      farm: [0.2, 0.1, 0.42], // 度合いがこれより小さい街区は畑（未来は太陽光の畑）
+      factory: 0.4, // 近代: 度合いがこれより大きい街区に、ときどき工場
+      flats: [0.4, 0.52, 0.55], // 度合いがこれより大きい街区に、ときどき団地（これより小さいと郊外の家を間引く）
+      core: [1.1, 0.66, 0.68], // 度合いがこれより大きい街区は都心（ビル）
+      parks: 0.04, // 公園にする街区の割合
+      townGap: 1.55, // はじまりの土地の都市の町（区画に建てる建物）の広がり（ここには街区を置かない）
+      cityGap: 1.5, // 大陸の都市の町の広がり
+      road: 0.012, // 都市のあいだの道がこれより近くを通る街区には、建てない
+      roadLot: 0.011, // 道がこれより近くを通る建物は建てない（道が建物の下を通らないように）
+      shore: 0.02, // 陸の度合いがこれより小さい海岸の近くには、建てない
+      river: 0.012, // 川からこれより近い所には、建てない
+      slope: 10, // 街区の四隅の高さの差がこれより大きい所には、建てない
+      look: 4, // はじまりの土地で、畑と道を避けるときの大地の見た目
+      cache: 30000, // 覚えておく街区の数
+      tall: 360, // 高いビルの分、絵を上に広げる高さ
+      streetColor: [0x8a8478, 0x55585e, 0xc8ccd0], // 通りの色
+      lane: 3, // 近代の畑の街区のまわりの農道の幅
+      laneColor: 0xb89c72, // 農道の色
+      paveColor: [0x9a9286, 0xa8a8a8, 0xdde2e6], // 都心と工場の街区の舗装の色
+      farColor: [0x9a7a68, 0x8a8c90, 0xd8dee4], // 遠くから見るときに、市街地の地面にまぜる色
+      farMix: 0.55, // その色をまぜる割合
+      // 遠くから見るときの世界地図の市街地（earth.js）: 街区いくつ分ずつの升目で描くか・升目の色（郊外と都心）・濃さ
+      farCells: 1,
+      farTown: [0x9a7f70, 0x9c9ea2, 0xdfe5ea],
+      farCore: [0x7a5e50, 0x6c7078, 0xb4bfca],
+      farAlpha: [0.6, 0.85],
+      farBudgetMs: 4, // 1フレームに升目を調べる時間の目安（ミリ秒）
+    },
     // 人: 数 ＝ perLog × ln(人口 ÷ base) を min〜max に収める（人口が多いほど増える）
     people: {
       min: 3,
-      max: 36,
-      perLog: 2.6,
+      max: 72,
+      perLog: 5,
       base: 12,
-      scale: 1.5, // 人の大きさ（見やすいように、建物に比べて大きめに描く）
-      // 服の色（時代ごと: 先史時代・古代・中世・近世・近代・現代・未来）
-      clothes: [
-        [0xa0723f, 0x8a5a33, 0xc2955c],
-        [0xb89b6a, 0x7d8f5a, 0xa8673f, 0xd8cfb0],
-        [0xe6dfcc, 0xb04a3a, 0x3f6aa0, 0xc9a645],
-        [0x2f3f5e, 0x7a2e2e, 0xe8e0cc, 0x4f6b3a],
-        [0x4a4f5a, 0x6b4a3a, 0x3d5468, 0x8a8f99],
-        [0xe0523f, 0x3f8fd9, 0xf2c14b, 0x5fbf7a, 0xeeeeee],
-        [0xf2f4f7, 0x7fd4e0, 0xb9a6f0, 0x9fe0b0],
-      ],
-      skin: [0xf1c9a5, 0xd9a273, 0xa86f45, 0x7a4b2d], // 肌の色
+      // 形と服の色は、アイソメの見本の人（iso-extra.js の person。時代ごと）
     },
     // 動き（現実のミリ秒）
     motion: {

@@ -2,7 +2,8 @@
 // 初めて地球を見せるときに、1フレームに1つずつ作る（一度に作ると、画面が止まって見えるため）。
 // 航路と船（近代から）・空路と飛行機（現代から）と、昼と夜（夜の暗さと都市の明かり）を描く。
 // 太陽の位置は世界の暦の時刻と日付（clock.js の sunAt）から、船と飛行機の位置は現実の時刻から、
-// 毎フレーム計算する（フレーム数は数えない）。位置は世界の座標（カメラで動かす前）
+// 毎フレーム計算する（フレーム数は数えない）。位置は世界の座標（カメラで動かす前）。
+// 遠くから見るときの市街地（urban.js の粗い升目）を、灰色の広がりとして少しずつ描く
 import { CONFIG } from "./config.js";
 import { areaRect, makeLandmass } from "./continent.js";
 import { routePoint, SITES } from "./map.js";
@@ -11,6 +12,7 @@ import { geoOf, mapOf } from "./planet.js";
 const WORLD = CONFIG.world;
 const REGION = WORLD.region;
 const EARTH = WORLD.earth;
+const URBAN = WORLD.urban;
 const NIGHT = EARTH.night;
 const ROUTE = EARTH.routes;
 const MODERN = 4; // 近代（航路と船）
@@ -132,7 +134,8 @@ function drawNight(renderer, texture, declination) {
 //   build()（作りかけなら、次の1つを作る。作り終えたら true）, landmasses（作ったほかの大陸）,
 //   nightOf(sun)（夜の暗さの絵と、太陽の経度のずれ { texture, shift }。丸い地球にも使う）,
 //   update({ rect, scale, nowMs, sun, towns, era, detail, list }) }
-export function createEarth(renderer, terrain, groups) {
+// urban は市街地（urban.js の makeUrban）、groups は部品を入れる入れ物（city は市街地）
+export function createEarth(renderer, terrain, urban, groups) {
   const ice = new PIXI.Graphics(); // 南北の氷
   const routes = new PIXI.Graphics(); // 航路の線（倍率が変わったときに描き直す）
   const ships = new PIXI.Graphics(); // 船（毎フレーム描き直す）
@@ -153,6 +156,11 @@ export function createEarth(renderer, terrain, groups) {
     ...terrain.continents.map((c) => () => addLandmass(c)),
   ];
   let routeKey = null;
+  // 遠くから見るときの市街地: 描いている時代と都市の数・次に調べる升目の列
+  const cities = new PIXI.Container();
+  groups.city.addChild(cities);
+  let cityKey = null;
+  let cityRow = Infinity;
 
   // 南北の氷: 縁は経度ごとに少しでこぼこにし、縁の外側に薄い氷の帯を重ねる
   function drawIce() {
@@ -201,6 +209,40 @@ export function createEarth(renderer, terrain, groups) {
     const task = tasks.shift();
     if (task) task();
     return tasks.length === 0;
+  }
+
+  // ----- 遠くから見るときの市街地 -----
+
+  // 時代 age の市街地を、世界地図に升目の灰色の広がりとして描く（都心ほど濃い色）。
+  // 一度に描くと画面が止まるので、1フレームに時間の目安の分だけ升目の列を調べて足す。
+  // 描き終えたフレームで true を返す（丸い地球の表面を描き直すため）
+  function paintCities(age) {
+    const key = `${age} ${urban.version}`;
+    const { i0, i1, j0, j1 } = urban.farGrid;
+    if (key !== cityKey) {
+      cityKey = key;
+      for (const child of cities.removeChildren()) child.destroy();
+      cityRow = age >= MODERN ? j0 : Infinity;
+    }
+    if (cityRow > j1) return false;
+    const n = age - MODERN;
+    const g = new PIXI.Graphics();
+    let drawn = false;
+    const start = performance.now();
+    while (cityRow <= j1 && performance.now() - start < URBAN.farBudgetMs) {
+      for (let i = i0; i <= i1; i++) {
+        const k = urban.farCell(i, cityRow, age);
+        if (k <= 0) continue;
+        const core = k > URBAN.core[n] ? 1 : 0;
+        const color = (core ? URBAN.farCore : URBAN.farTown)[n];
+        g.poly(urban.farCorners(i, cityRow).flat()).fill({ color, alpha: URBAN.farAlpha[core] });
+        drawn = true;
+      }
+      cityRow++;
+    }
+    if (drawn) cities.addChild(g);
+    else g.destroy();
+    return cityRow > j1;
   }
 
   // ----- 昼と夜 -----
@@ -477,6 +519,7 @@ export function createEarth(renderer, terrain, groups) {
     lights,
     planes,
     build,
+    paintCities,
     landmasses,
     nightOf,
     update,

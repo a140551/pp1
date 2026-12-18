@@ -11,9 +11,19 @@
 // ・波の数は、同じ広さに同じ数（拡大しても密にならない）。波の場所は、区画ごとに決まった種の乱数で決める
 import { CONFIG } from "./config.js";
 import { clamp01, fbm, mouthWeight, smooth } from "./relief.js";
+import { P as isoP, SINK, seed as seedIso } from "./iso.js";
+import { tree as isoTree } from "./iso-trees.js";
+import * as Bld from "./iso-build.js";
+import * as Bld2 from "./iso-build2.js";
 
 const RELIEF = CONFIG.world.relief;
+const W = CONFIG.world.region.width;
+const H = CONFIG.world.region.height;
+const SEASONS = ["spring", "summer", "autumn", "winter"]; // 木の形に渡す季節の名前
 const SEA = RELIEF.sea;
+const URBAN = CONFIG.world.urban;
+const TOWN_SCALE = CONFIG.world.town.scale; // 市街地の建物の形を何倍にして建てるか（町と同じ）
+const NO_URBAN = { blocksIn: () => [], covered: () => false, block: 1, version: 0 }; // 市街地のないとき
 const RIVER = RELIEF.river;
 
 // 2つの色を t（0〜1）で混ぜる
@@ -103,8 +113,15 @@ function flat(points, height) {
 
 // アイソメの大地を作る。relief は relief.js の makeRelief、seed は世界の乱数の種。
 // 戻り値は { view（世界に置く入れ物）, update({ rect, scale, extent, progress, rate, look }) }
-export function createGround(app, relief, seed) {
+export function createGround(app, relief, seed, treeSource = () => [], urban = NO_URBAN) {
   const view = new PIXI.Container();
+  // 木（区画ごとの絵。地面と畑と道の上、建物の下に置く）。影は、となりの区画の木に重ならないよう、
+  // すべての木の下の層にまとめる。木は奥の区画から手前へ
+  const trees = new PIXI.Container();
+  const shadeLayer = new PIXI.Container();
+  const crownLayer = new PIXI.Container();
+  crownLayer.sortableChildren = true;
+  trees.addChild(shadeLayer, crownLayer);
   const under = new PIXI.Container(); // まだ描いていない所の代わりに見せる、粗い段の絵
   const main = new PIXI.Container();
   under.sortableChildren = true;
@@ -114,6 +131,17 @@ export function createGround(app, relief, seed) {
   const noise = (a, b, octaves) => fbm(a + ox, b + oy, octaves);
   const tiles = new Map(); // "段,i,j" → 区画
   let frame = 0;
+  // 木を除く円 { x, y, r }（世界の座標。城のまわりなど）と、その目印（変わったら木を描き直す）
+  let clearings = [];
+  let clearKey = "";
+
+  // 木を除く円の並び list を決める（world.js が町を建て直したとき）
+  function setClearings(list) {
+    const key = list.map((c) => `${c.x.toFixed(0)},${c.y.toFixed(0)},${c.r.toFixed(0)}`).join(" ");
+    if (key === clearKey) return;
+    clearKey = key;
+    clearings = list;
+  }
 
   // ----- 区画の地形（網目の点の値。季節では変わらないので、描き直すときも使う） -----
 
@@ -326,7 +354,9 @@ export function createGround(app, relief, seed) {
   // ----- 区画を描く -----
 
   // 区画 tile を、色 P と大地の見た目 look で描き、絵（Sprite）にする
-  function paintTile(tile, P, look) {
+  function paintTile(tile, P, look, age, season) {
+    // 遠くから見る段（建物を描かない段）では、市街地の地面に街の色をまぜる
+    const farCity = tile.level > RELIEF.treeLevel && age >= 4;
     if (!tile.geo) tile.geo = makeGeo(tile.level, tile.i, tile.j);
     const geo = tile.geo;
     const { c, T, x0, y0, level } = geo;
@@ -564,7 +594,8 @@ export function createGround(app, relief, seed) {
           ice: cell.ice,
           scale,
         });
-        ground.poly(flat(over)).fill(color);
+        const city = farCity && urban.covered(m[0], m[1], age);
+        ground.poly(flat(over)).fill(city ? mix(color, URBAN.farColor[age - 4], URBAN.farMix) : color);
       }
     }
 
@@ -620,9 +651,18 @@ export function createGround(app, relief, seed) {
       }
     }
 
+    // 市街地の通りと街区の地面（建物を描く段だけ）。区画の縁にかかる隣の街区も描き、区画の枠で切る
+    const streets = new PIXI.Graphics();
+    if (level <= RELIEF.treeLevel && age >= 4) {
+      const B = urban.block;
+      const near = { x: x0 - B, y: y0 - B, width: T + 2 * B, height: T + 2 * B };
+      const hAt = (x, y) => relief.heightAt(x / W, y / H);
+      for (const block of urban.blocksIn(near, age)) paintBlockGround(streets, block, age, season, hAt);
+    }
+
     // 絵にする（区画のまわりの1マス分まで）
     const holder = new PIXI.Container();
-    holder.addChild(sea, glint, ground);
+    holder.addChild(sea, glint, ground, streets);
     const bounds = holder.getLocalBounds();
     const left = Math.max(bounds.x, x0 - c * 2);
     const right = Math.min(bounds.x + bounds.width, x0 + T + c * 2);
@@ -653,20 +693,285 @@ export function createGround(app, relief, seed) {
     if (tile.sprite) {
       tile.sprite.destroy({ texture: true, textureSource: true });
     }
+    dropTrees(tile);
     tiles.delete(key);
+  }
+
+  // 区画 tile の木と影の絵を捨てる
+  function dropTrees(tile) {
+    for (const part of [tile.trees?.shade, tile.trees?.crown]) {
+      part?.destroy({ texture: true, textureSource: true });
+    }
+    tile.trees = null;
+  }
+
+  // 区画 tile の木と影を、見せるなら層に入れ、見せないなら外す
+  function showTrees(tile, shown) {
+    const { shade, crown } = tile.trees ?? {};
+    for (const [part, layer] of [[shade, shadeLayer], [crown, crownLayer]]) {
+      if (!part) continue;
+      if (shown) {
+        if (part.parent !== layer) layer.addChild(part);
+        part.zIndex = tile.j * RELIEF.tile * 2 ** tile.level;
+      } else if (part.parent) {
+        part.parent.removeChild(part);
+      }
+    }
+  }
+
+  // 木の形の見本（スタンプ）: 種類・季節・形の違い（variant）ごとに、見本の木（大きさ 1）を
+  // 影と木に分けて小さな絵にしておく。{ crown, shade }（どちらも根もとを原点とする Sprite の作り方）
+  const stamps = new Map();
+  function stampOf(type, season, variant) {
+    return stampFor(`${type} ${season} ${variant}`, variant * 7919 + type.length * 104729 + 17, (g) =>
+      isoTree(g, 0, 0, 0, type, season, 1),
+    );
+  }
+
+  // 形の見本（スタンプ）を、名前 key で覚えておく。draw(g) は原点を足もとにして形を描く
+  // （影は地面に落とす分として別の絵にする）。seed は形の乱数の種
+  function stampFor(key, seed, draw) {
+    let stamp = stamps.get(key);
+    if (stamp) return stamp;
+    const shade = new PIXI.Graphics();
+    const crown = new PIXI.Graphics();
+    SINK.shadow = (uv, alpha) => {
+      const pts = [];
+      for (let k = 0; k < uv.length; k += 2) pts.push(...isoP(uv[k], uv[k + 1], 0));
+      shade.poly(pts).fill({ color: 0x07121a, alpha });
+    };
+    seedIso(seed);
+    draw(crown);
+    SINK.shadow = null;
+    const bake = (target) => {
+      const bounds = target.getLocalBounds();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        target.destroy();
+        return null;
+      }
+      const texture = app.renderer.generateTexture({
+        target,
+        frame: new PIXI.Rectangle(bounds.x, bounds.y, bounds.width, bounds.height),
+        resolution: RELIEF.stampResolution,
+        antialias: true,
+      });
+      target.destroy();
+      return { texture, x: bounds.x, y: bounds.y };
+    };
+    stamp = { crown: bake(crown), shade: bake(shade) };
+    stamps.set(key, stamp);
+    return stamp;
+  }
+
+  // スタンプ part を、根もと (x, y)・大きさ s で置く Sprite
+  function stampSprite(part, x, y, s) {
+    const sprite = new PIXI.Sprite(part.texture);
+    sprite.position.set(x + part.x * s, y + part.y * s);
+    sprite.scale.set(s);
+    return sprite;
+  }
+
+  // 区画 tile の木を、アイソメの見本の木の形（スタンプ）で絵にする（近くから見る段だけ）。
+  // 根もとが区画の中にある木を、奥から手前へ並べ、影は先にまとめて地面に落とす。
+  // season は季節の名前、look は大地の見た目（切り開かれた所の木は描かない）
+  function paintTrees(tile, season, look, age) {
+    if (tile.level > RELIEF.treeLevel) return null;
+    const T = RELIEF.tile * 2 ** tile.level;
+    const x0 = tile.i * T;
+    const y0 = tile.j * T;
+    const rect = { x: x0, y: y0, width: T, height: T };
+    // 粗い段では、木の間隔を広げて大きく描く（区画ごとの木の数をそろえる）
+    const stride = 2 ** Math.max(0, tile.level - 1);
+    // 市街地の街区の中と、木を除く円（城のまわり）には木を生やさない
+    const list = treeSource(rect, look, stride).filter(
+      (t) => !urban.covered(t.x, t.y, age) && !clearings.some((c) => (t.x - c.x) ** 2 + (t.y - c.y) ** 2 < c.r * c.r),
+    );
+    const blocks = urban.blocksIn(rect, age);
+    if (list.length === 0 && blocks.length === 0) return null;
+    const shades = new PIXI.Container();
+    const crowns = new PIXI.Container();
+    const grow = RELIEF.treeScale * stride ** RELIEF.treeGrow;
+    const hAt = (x, y) => relief.heightAt(x / W, y / H);
+    // 市街地: 建物の形（木と一緒に奥から手前へ並べる。通りと街区の地面は paintTile が地面に描く）
+    const things = [...list];
+    if (blocks.length > 0) {
+      for (const block of blocks) {
+        for (const lot of block.lots) {
+          const x = lot.U - lot.V;
+          things.push({ x, y: (lot.U + lot.V) / 2, lot, z: block.z });
+        }
+      }
+    }
+    const sorted = things.sort((a, b) => a.y - b.y);
+    for (const t of sorted) {
+      if (t.lot) {
+        const stamp = buildingStamp(t.lot, age, season);
+        const y = t.y - t.z;
+        if (stamp.shade) shades.addChild(stampSprite(stamp.shade, t.x, y, TOWN_SCALE));
+        if (stamp.crown) crowns.addChild(stampSprite(stamp.crown, t.x, y, TOWN_SCALE));
+        continue;
+      }
+      const z = hAt(t.x, t.y);
+      // 急な斜面には生やさない（見本と同じ）
+      const gx = (hAt(t.x + 3, t.y) - hAt(t.x - 3, t.y)) / 6;
+      const gy = (hAt(t.x, t.y + 3) - hAt(t.x, t.y - 3)) / 6;
+      if (Math.hypot(gx, gy) > RELIEF.treeSlope) continue;
+      // 手前の地面（山など）に根もとが隠れる木は描かない（木の層は地面の上にあるため）
+      if (hiddenRoot(hAt, t.x, t.y, z)) continue;
+      const type = t.kind ?? (t.conifer ? "conifer" : "broad");
+      const variant = Math.floor(t.tone * RELIEF.stampVariants);
+      const stamp = stampOf(type, season, variant);
+      const s = grow * t.size;
+      const y = t.y - z;
+      if (stamp.shade) shades.addChild(stampSprite(stamp.shade, t.x, y, s));
+      if (stamp.crown) crowns.addChild(stampSprite(stamp.crown, t.x, y, s));
+    }
+    const margin = RELIEF.treeMargin * stride;
+    const area = { x0, y0, T, margin, resolution: tile.resolution };
+    return { shade: bakeLayer(shades, area), crown: bakeLayer(crowns, area) };
+  }
+
+  // 市街地の街区 block の地面: まわりの通り（近代の畑の街区は細い農道）と、都心と工場の舗装・畑の街区の畑
+  function paintBlockGround(g, block, age, season, hAt) {
+    const half = urban.block / 2;
+    const lane = block.kind === "farm" && age === 4;
+    const sw = (lane ? URBAN.lane : URBAN.street) / 2;
+    const at = (U, V) => {
+      const x = U - V;
+      const y = (U + V) / 2;
+      return [x, y - hAt(x, y)];
+    };
+    const quad = (u0, v0, u1, v1, color, alpha = 1) => {
+      g.poly([...at(u0, v0), ...at(u1, v0), ...at(u1, v1), ...at(u0, v1)]).fill({ color, alpha });
+    };
+    const { U, V } = block;
+    const street = lane ? URBAN.laneColor : URBAN.streetColor[age - 4];
+    const snow = season === "winter";
+    if (block.pave) {
+      quad(U - half, V - half, U + half, V + half, URBAN.paveColor[age - 4], snow ? 0.6 : 1);
+    } else if (block.crop >= 0) {
+      const crops = CONFIG.world.seasonColors.crops[SEASONS.indexOf(season)];
+      const n = 4;
+      const inner = half - sw - 2;
+      for (let k = 0; k < n; k++) {
+        const a = V - inner + (k * 2 * inner) / n;
+        quad(U - inner, a + 0.6, U + inner, a + (2 * inner) / n - 0.6, crops[(block.crop + k * 2) % crops.length]);
+      }
+    }
+    // 通り（4つの辺。となりの街区と重なる所は、同じ色で重ねる）
+    const c = snow ? mix(street, 0xe8edf2, 0.5) : street;
+    quad(U - half - sw, V - half - sw, U + half + sw, V - half + sw, c);
+    quad(U - half - sw, V + half - sw, U + half + sw, V + half + sw, c);
+    quad(U - half - sw, V - half - sw, U - half + sw, V + half + sw, c);
+    quad(U + half - sw, V - half - sw, U + half + sw, V + half + sw, c);
+  }
+
+  // 市街地の建物 lot の形の見本（スタンプ）
+  function buildingStamp(lot, age, season) {
+    const fut = age === 6;
+    const [w, d] = lot.size;
+    const u0 = -w / 2;
+    const v0 = -d / 2;
+    const u1 = w / 2;
+    const v1 = -v0;
+    const sz = `${w.toFixed(1)}x${d.toFixed(1)}`;
+    const key = `${lot.shape} ${lot.variant} ${lot.h} ${sz} ${fut ? "f" : "m"} ${season}`;
+    const seed = lot.variant * 92821 + lot.h * 7919 + lot.shape.length * 131 + (fut ? 5 : 0);
+    return stampFor(key, seed, (g) => {
+      switch (lot.shape) {
+        case "house":
+          (lot.variant % 2 ? Bld.suburbHouse2 : Bld.suburbHouse)(g, u0, v0, u1, v1, 0, season);
+          break;
+        case "flats":
+          Bld.apartmentSlab(g, u0, v0, u1, v1, 0);
+          break;
+        case "office":
+          Bld.modernBld(g, u0, v0, u1, v1, 0, 0.2 + 0.22 * lot.h, fut);
+          break;
+        case "glass":
+          Bld2.glassOffice(g, u0, v0, u1, v1, 0, (14 + 16 * lot.h) * (fut ? 1.3 : 1));
+          break;
+        case "farmTower":
+          Bld.verticalFarm(g, u0 + 1, v0 + 1, u1 - 1, v1 - 1, 0);
+          break;
+        case "twist":
+          Bld.twistTower(g, 0, 0, 0, w * 0.26, 80 + 20 * lot.h);
+          break;
+        case "dome":
+          Bld.dome(g, 0, 0, 0, w * 0.46);
+          break;
+        case "park":
+          Bld.park(g, u0, v0, u1, v1, 0, season);
+          break;
+        case "solar":
+          Bld.solarField(g, u0, v0, u1, v1, 0);
+          break;
+        case "factory":
+          Bld.factory(g, u0, v0, u1, v1, 0);
+          Bld.chimney(g, u1 - 3, v0 + 3, 0, 22, true);
+          break;
+        case "warehouse":
+          Bld.warehouse(g, u0, v0, u1, v1, 0);
+          break;
+        default:
+          Bld.rowHouses(g, u0, v0, u1, v1, 0, Math.max(2, Math.round(w / 8)));
+      }
+    });
+  }
+
+  // 根もと (x, y)（高さ z）が、手前の地面に隠れて見えないか。手前へ少しずつ進みながら、
+  // そこの地面が画面で根もとより上に見えるかを調べる
+  function hiddenRoot(hAt, x, y, z) {
+    const step = RELIEF.cell * 1.5;
+    for (let d = step; d < RELIEF.peak - z + step; d += step) {
+      if (hAt(x, y + d) - d > z + 1.5) return true;
+    }
+    return false;
+  }
+
+  // 木か影を並べた入れ物 holder を、区画 area の絵にする（なければ null）
+  function bakeLayer(holder, { x0, y0, T, margin, resolution }) {
+    if (holder.children.length === 0) {
+      holder.destroy();
+      return null;
+    }
+    const bounds = holder.getLocalBounds();
+    const left = Math.max(bounds.x, x0 - margin);
+    const right = Math.min(bounds.x + bounds.width, x0 + T + margin);
+    const top = Math.max(bounds.y, y0 - RELIEF.peak - URBAN.tall - margin);
+    const bottom = Math.min(bounds.y + bounds.height, y0 + T + margin);
+    if (right <= left || bottom <= top) {
+      holder.destroy({ children: true });
+      return null;
+    }
+    const frameRect = new PIXI.Rectangle(left, top, right - left, bottom - top);
+    const texture = app.renderer.generateTexture({
+      target: holder,
+      frame: frameRect,
+      resolution,
+      // 木と建物の層は、絵（スタンプ）を並べただけなので、図形のふちをなめらかにする手間（重い）はいらない
+      antialias: false,
+    });
+    holder.destroy({ children: true });
+    const sprite = new PIXI.Sprite(texture);
+    sprite.position.set(left, top);
+    sprite.width = frameRect.width;
+    sprite.height = frameRect.height;
+    return sprite;
   }
 
   // 毎フレーム: 画面に見えている範囲 rect（世界の座標）・カメラの倍率 scale・見せてよい範囲 extent に
   // 合わせて区画を選び、まだ描いていないもの・古いものを、時間の目安の分だけ描く。
   // progress は季節のめぐりの進み具合（0〜1）、rate は今の倍率、look は大地の見た目
-  function update({ rect, scale, extent, progress, rate, look }) {
+  function update({ rect, scale, extent, progress, rate, look, age = 0 }) {
     frame++;
     // 季節の段階（段階が速く進みすぎるときは、段階を減らす）
     const yearMs = (365 * 86400000) / Math.max(1, rate);
     const steps = Math.max(4, Math.min(RELIEF.seasonSteps, Math.floor(yearMs / RELIEF.seasonMinMs)));
     const step = Math.min(steps - 1, Math.floor(progress * steps));
-    const version = `${steps} ${step} ${look}`;
+    const version = `${steps} ${step} ${look} ${age} ${urban.version}`;
     const P = paletteAt((step + 0.5) / steps);
+    const season = SEASONS[Math.min(3, Math.floor(((step + 0.5) / steps) * 4))];
     // 細かさの段と、絵の細かさ
     const need = RELIEF.cellPx / (RELIEF.cell * scale);
     const level = Math.max(0, Math.min(RELIEF.levels - 1, Math.ceil(Math.log2(Math.max(1, need)))));
@@ -707,6 +1012,8 @@ export function createGround(app, relief, seed) {
               fallback.add(k);
               t.used = frame;
               found = true;
+              // 代わりに見せる区画が古い季節のままなら、描いていない区画のあとに描き直す
+              if (t.version !== version) jobs.push({ tile: t, d: d + 5e8 });
             }
           }
           if (!found && level + 2 < RELIEF.levels) {
@@ -728,16 +1035,26 @@ export function createGround(app, relief, seed) {
     jobs.sort((a, b) => a.d - b.d);
     const shownAny = [...wanted].some((k) => tiles.get(k)?.sprite) || [...fallback].some((k) => tiles.get(k)?.sprite);
     const budget = shownAny ? RELIEF.budgetMs : 250;
+    // 絵を作る重さ（GPU の分）は時間に表れないので、1フレームに描く区画の数にも上限を置く
+    const most = shownAny ? RELIEF.tilesPerFrame : Infinity;
     const start = performance.now();
     const done = new Set();
     for (const job of jobs) {
       if (done.has(job.tile.key)) continue;
       if (done.size > 0 && performance.now() - start > budget) break;
+      if (done.size >= most) break;
       done.add(job.tile.key);
       const tile = job.tile;
-      const sprite = paintTile(tile, P, look);
+      const sprite = paintTile(tile, P, look, age, season);
       if (tile.sprite) tile.sprite.destroy({ texture: true, textureSource: true });
       tile.sprite = sprite ?? new PIXI.Sprite(PIXI.Texture.EMPTY);
+      // 木は、季節（4つ）か大地の見た目か市街地（時代と都市の数）が変わったときだけ描き直す
+      const treeKey = `${season} ${look} ${age} ${urban.version} ${clearKey}`;
+      if (tile.treeKey !== treeKey) {
+        dropTrees(tile);
+        tile.trees = paintTrees(tile, season, look, age);
+        tile.treeKey = treeKey;
+      }
       tile.version = version;
     }
     // 見せるものを入れ物に入れる（奥の区画から手前へ）
@@ -750,8 +1067,11 @@ export function createGround(app, relief, seed) {
         if (tile.sprite.parent !== parent) parent.addChild(tile.sprite);
         tile.sprite.zIndex = tile.j;
         tile.sprite.visible = true;
+        // 木は、その段の区画として見せるときだけ（代わりに見せる粗い区画の木は重ねない）
+        showTrees(tile, shownMain);
       } else if (tile.sprite.parent) {
         tile.sprite.parent.removeChild(tile.sprite);
+        showTrees(tile, false);
         tile.geo = null; // 見えなくなった区画の地形は捨てる（描き直すときに計算し直す）
       }
     }
@@ -764,5 +1084,5 @@ export function createGround(app, relief, seed) {
     }
   }
 
-  return { view, update };
+  return { view, trees, update, setClearings };
 }
