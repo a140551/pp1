@@ -304,8 +304,23 @@ export function roadColor(look, era) {
   return mixColor(color, look.ground, look.snow * 0.55);
 }
 
+// 道の上の位置 from〜to を、地図の上で長さ step より短い区間に分けて draw(区間の始まり, 終わり) を呼ぶ
+// （アイソメの大地では、区間の端ごとに地面の高さに置くので、長い道も地面に沿う）
+function eachPiece(road, from, to, draw, step = 0.012) {
+  const [u1, v1] = roadPoint(road, from);
+  const [u2, v2] = roadPoint(road, to);
+  const n = Math.max(1, Math.ceil(Math.hypot(u2 - u1, v2 - v1) / step));
+  for (let k = 0; k < n; k++) {
+    draw(from + ((to - from) * k) / n, from + ((to - from) * (k + 1)) / n);
+  }
+}
+
 // 道の一部（道の上の位置 from〜to）
-function drawRoad({ g, view, look, era }, road, from, to) {
+function drawRoad(scene, road, from, to) {
+  eachPiece(road, from, to, (a, b) => drawRoadPiece(scene, road, a, b));
+}
+
+function drawRoadPiece({ g, view, look, era }, road, from, to) {
   const a = view.toWorld(...roadPoint(road, from));
   const b = view.toWorld(...roadPoint(road, to));
   const length = Math.hypot(b.x - a.x, b.y - a.y);
@@ -326,7 +341,11 @@ function drawRoad({ g, view, look, era }, road, from, to) {
 }
 
 // 線路の一部（道の上の位置 from〜to）: 道のまんなかに、枕木と2本のレールを重ねる
-function drawRails({ g, view }, road, from, to) {
+function drawRails(scene, road, from, to) {
+  eachPiece(road, from, to, (a, b) => drawRailsPiece(scene, road, a, b));
+}
+
+function drawRailsPiece({ g, view }, road, from, to) {
   const a = view.toWorld(...roadPoint(road, from));
   const b = view.toWorld(...roadPoint(road, to));
   const length = Math.hypot(b.x - a.x, b.y - a.y);

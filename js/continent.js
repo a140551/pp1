@@ -311,7 +311,8 @@ export function makeLandmass(renderer, terrain, area, quality) {
 
 // 大陸の見た目を作る。renderer は絵にするときに使う。terrain は planet.js の makeTerrain、
 // nature は区画の木を置く所 { under, evergreen, snow, canopy, blossom, frost }（world.js の、
-// はじまりの土地の木と同じ入れ物。季節の色はそこで掛ける）。
+// はじまりの土地の木と同じ入れ物。季節の色はそこで掛ける）。lift(x, y) は世界の座標の所の
+// 地面の高さ（アイソメの大地。木をその分だけ上に置く）。
 // 戻り値は {
 //   deep（深い海。地球全体）, sea（大陸のまわりの海と波打ちぎわ）, sand（砂浜。陸の地面の上に重ねる）,
 //   mask（陸の形。地面を海の上に描かないための型抜き。ほかの大陸の形も、あとからここに足す）,
@@ -319,7 +320,7 @@ export function makeLandmass(renderer, terrain, area, quality) {
 //   広葉樹の森の入れ物 broadleaf には季節の色を掛ける。針葉樹の森の入れ物は conifers）,
 //   peaks（はじまりの土地の外の山）, homePeaks（遠くから見るときの、はじまりの土地の山）,
 //   update({ rect, scale, stage })（毎フレーム。近づき具合 0〜1 を返す） }
-export function createContinent(renderer, terrain, nature) {
+export function createContinent(renderer, terrain, nature, lift = () => 0) {
   // 深い海（地球全体。大陸のまわりより先は、近代から見える）
   const earth = areaRect(EARTH.extent);
   const deep = new PIXI.Graphics();
@@ -346,6 +347,8 @@ export function createContinent(renderer, terrain, nature) {
   function makeChunk(ci, cj) {
     const trees = chunkTrees(terrain, ci, cj);
     if (trees.length === 0) return { layers: null, used: frame, shown: false };
+    // アイソメの大地では、木を立っている所の高さに置く
+    for (const tree of trees) tree.y -= lift(tree.x, tree.y);
     const layers = {};
     for (const name of Object.keys(nature)) {
       layers[name] = new PIXI.Graphics();

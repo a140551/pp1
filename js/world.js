@@ -26,6 +26,8 @@ import {
   townsAt,
 } from "./map.js";
 import { natureOf } from "./planet.js";
+import { makeRelief } from "./relief.js";
+import { createGround } from "./ground.js";
 import {
   drawFarmsAndRoads,
   drawNature,
@@ -77,6 +79,7 @@ const REGION = WORLD.region;
 const STAGES = WORLD.stages;
 const EARTH = WORLD.earth;
 const SPACE = WORLD.space;
+const RELIEF = WORLD.relief;
 
 // 大地の見た目の番号（config の eras[].look。0 焚き火と小屋・1 村・2 都市・3 工業・4 現代）
 const HUNTING = 0; // 焚き火と小屋
@@ -176,10 +179,17 @@ function intersects(a, b) {
 }
 
 // 地図の座標 u・v を世界の座標に直す関数と、木・建物・人の大きさの基準（unit）。
-// 世界の座標は、はじまりの土地の左上を (0, 0) とし、カメラで動かす前の位置
+// 世界の座標は、はじまりの土地の左上を (0, 0) とし、カメラで動かす前の位置。
+// アイソメの大地では、高い所はそのぶん上に描くので、立っている所の高さ（lift）だけ y を引く
+let lift = () => 0;
 const view = {
   unit: REGION.unit,
-  toWorld: (u, v) => ({ x: u * REGION.width, y: v * REGION.height }),
+  toWorld: (u, v) => ({
+    x: u * REGION.width,
+    y: v * REGION.height - lift(u, v),
+  }),
+  // 高さで持ち上げない位置（範囲の大きさを測るときに使う）
+  flat: (u, v) => ({ x: u * REGION.width, y: v * REGION.height }),
   size: () => REGION.unit,
 };
 
@@ -193,8 +203,16 @@ export function createWorld(app, terrain) {
   // 世界: カメラで拡大・縮小して動かす入れ物（中の部品は押せない。押したことは舞台が受け取る）
   const scene = new PIXI.Container({ isRenderGroup: true });
   scene.eventMode = "none";
-  // はじまりの土地の地形
+  // アイソメの地形（高さ）と大地の見た目。木・建物・人は、立っている所の高さに置く
+  const relief = makeRelief(terrain);
+  lift = relief.heightAt;
+  const liftXY = (x, y) =>
+    relief.heightAt(x / REGION.width, y / REGION.height);
+  const iso = createGround(app, relief, terrain.seed);
+  // はじまりの土地の地形（山は高さのある大地が受け持つので、山の形は描かない）
   const scenery = natureOf(terrain);
+  scenery.peaks = [];
+  for (const tree of scenery.trees) tree.y -= liftXY(tree.x, tree.y);
   // はじまりの土地の地面のまだら（季節の色を掛ける）・乾いた草・岩肌（どちらも一度だけ絵にしたもの）
   const { ground, dry, rocks } = makeGround(app.renderer, scenery);
   // 川岸と川（季節の色を掛ける）
@@ -218,7 +236,7 @@ export function createWorld(app, terrain) {
     natureGroup.addChild(nature[name]);
   }
   // 大陸: 海・砂浜・遠くから見るときの地面と森と山
-  const continent = createContinent(app.renderer, terrain, nature);
+  const continent = createContinent(app.renderer, terrain, nature, liftXY);
   // 同じ種類の部品をまとめる入れ物（季節の色や濃さは入れ物に掛ける。ほかの大陸の部品も、
   // 近代になったら earth.js がここに足す）
   const group = (...items) => {
@@ -259,6 +277,7 @@ export function createWorld(app, terrain) {
     iceSlot,
     bank,
     water,
+    iso.view,
     land,
     shimmer,
     peaksGroup,
@@ -282,6 +301,7 @@ export function createWorld(app, terrain) {
   const cosmos = makeCosmos(terrain.seed);
   let space = null;
   let level = 0; // 宇宙で見せる広さの番号（cosmos.js の cosmosAt）
+  let isoAlpha = 1; // アイソメの大地を見せる濃さ（1 ならアイソメだけ、0 なら平らな世界地図だけ）
   let spaceAway = 0; // 宇宙を見せている割合（0〜1。評判の光を薄くするのに使う）
   let farOut = false; // 宇宙を遠くから見ていて、大地を選べないか
   let room = null; // 上の表示と下の枠のあいだ { top, bottom }（宇宙のまんなかに使う）
@@ -753,6 +773,18 @@ export function createWorld(app, terrain) {
     return 1 - smooth((radius / side - from) / (to - from));
   }
 
+  // アイソメの大地を見せる濃さ: 地球の段階では、地球の半径が画面の短いほうの辺の
+  // config の relief.globeFade[0] 倍までは平らな世界地図だけ、[1] 倍からはアイソメだけ。
+  // ほかの段階では、いつもアイソメ
+  function isoShare(scale) {
+    if (!STAGES[stage].globe) return 1;
+    const { u } = EARTH.extent;
+    const radius = (scale * (u[1] - u[0]) * REGION.width) / (2 * Math.PI);
+    const side = Math.min(app.screen.width, app.screen.height);
+    const [from, to] = RELIEF.globeFade;
+    return smooth((radius / side - from) / (to - from));
+  }
+
   // 宇宙（未来から）: 太陽系・銀河・宇宙全体を描き、丸い地球を置く画面の位置を返す
   // （地球の半径の画面の点 R。丸い地球が小さすぎるときは、宇宙が地球を点で描く）
   function updateSpace({ nowMs, year, sun, civ, R }) {
@@ -1036,6 +1068,22 @@ export function createWorld(app, terrain) {
     const detail = continent.update({ rect, scale, stage: extent });
     natureGroup.alpha = detail;
     natureGroup.visible = detail > 0.01;
+    // アイソメの大地と、平らな地面（地球の段階で引いたときの世界地図）を入れ替える
+    isoAlpha = isoShare(scale);
+    const flatAlpha = 1 - isoAlpha;
+    for (const part of [seaGroup, soil, sandGroup, bank, water, iceSlot]) {
+      part.alpha = flatAlpha;
+      part.visible = flatAlpha > 0.001;
+    }
+    peaksGroup.alpha = flatAlpha;
+    peaksGroup.visible = flatAlpha > 0.001;
+    continent.homePeaks.alpha *= flatAlpha;
+    continent.homePeaks.visible &&= flatAlpha > 0.001;
+    iso.view.alpha = isoAlpha;
+    iso.view.visible = isoAlpha > 0.001;
+    if (iso.view.visible && scene.visible) {
+      iso.update({ rect, scale, extent, progress, rate, look: era });
+    }
     const close = scale >= WORLD.continent.live;
     const shown = pieces.map((piece) => intersects(piece.box, rect));
     const visible = `${shown.map(Number).join("")} ${close}`;
@@ -1056,7 +1104,9 @@ export function createWorld(app, terrain) {
   function toMap(x, y) {
     if (farOut) return null;
     if (globe && globeShown >= 0.5) return globe.toMap(x, y);
-    const p = scene.toLocal({ x, y });
+    let p = scene.toLocal({ x, y });
+    // アイソメでは、高さを考えて、押した所に見えている地面を求める
+    if (isoAlpha >= 0.5) p = relief.groundAt(p.x, p.y);
     const u = p.x / REGION.width;
     const v = p.y / REGION.height;
     const { extent } = STAGES[stage];
